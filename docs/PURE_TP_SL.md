@@ -83,3 +83,27 @@ statistics.
 
 Telegram entry alerts state the mode: `Exit: Pure TP/SL` vs `Exit: Dynamic`
 (`notifications/telegram_notifier.py send_signal_alert(..., exit_mode=...)`).
+
+## Dynamic (non-pure) mode: backtest/paper exit parity
+
+Every trade produced by `backtest/simulate.py` carries a `custom_exit_policy`
+snapshot of the exit settings that simulation actually used:
+
+| Mode | `enabled` | `activation_r` | `max_hold_bars` |
+|---|---|---|---|
+| Pure TP/SL | `false` | `9999.0` (never arms) | `0` (no timeout) |
+| Dynamic, `USE_TRAILING_STOP=false` (default) | `false` | `TRAIL_ACTIVATION_R` | `BACKTEST_MAX_HOLD_BARS` |
+| Dynamic, `USE_TRAILING_STOP=true` | `true` | `TRAIL_ACTIVATION_R` | `BACKTEST_MAX_HOLD_BARS` |
+
+The paper engine opens a position with that policy, so live paper exits follow
+the same rule as the backtest: with trailing off a position exits only on SL, TP
+or the max-hold timeout; with trailing on it uses the same `trailing_bar()` rule.
+
+Before this change a dynamic trade had no policy, and the engine treated the
+position as legacy: it armed a +1R bar-close trailing stop and stopped checking
+the TP even when `USE_TRAILING_STOP` was off, so paper exits diverged from the
+backtest (about 45% of BB_REV_INV exits on a synthetic replay).
+`tests/test_non_pure_exit_parity.py` replays simulator trades through the real
+engine to keep the two in lockstep.
+
+Positions that were already open keep the exit policy they were opened with.
