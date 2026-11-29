@@ -314,6 +314,21 @@ def simulate(df: pd.DataFrame, params: dict, long_condition, short_condition, st
                 "max_hold_bars": PURE_TP_SL_NO_TIMEOUT,
                 "entry_open": raw_entry_price, "atr": float(atr_at_signal),
             }
+        else:
+            # Non-pure mode: carry the exact exit settings this simulation
+            # used into the paper engine. Without a policy the engine treats
+            # the position as legacy and arms a +1R trailing stop (dropping
+            # the TP) even when USE_TRAILING_STOP is off, so live paper exits
+            # diverge from the backtest. enabled=False keeps TP/SL plus the
+            # max-hold timeout; enabled=True uses the same trailing_bar()
+            # rule as this simulator.
+            trade["custom_exit_policy"] = {
+                "enabled": bool(use_trailing),
+                "activation_r": float(trail_activation_r),
+                "distance_atr": float(trail_distance_atr_mult),
+                "max_hold_bars": int(max_hold),
+                "entry_open": raw_entry_price, "atr": float(atr_at_signal),
+            }
         if ml_probability is not None:
             trade["ml_probability"] = ml_probability
         trades.append(trade)

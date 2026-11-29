@@ -254,7 +254,11 @@ class TestBacktestPureMetrics(unittest.TestCase):
         dynamic = simulate(frame, _sim_params(), _long_once, _never_short, _stop_target)
         self.assertEqual(len(dynamic), 1)
         self.assertEqual(dynamic[0]["exit_reason"], "TRAIL")
-        self.assertNotIn("custom_exit_policy", dynamic[0])
+        # Dynamic trades carry the simulator's real exit settings so the paper
+        # engine opens positions with the same exits (no legacy +1R trailing).
+        dyn_policy = dynamic[0]["custom_exit_policy"]
+        self.assertTrue(dyn_policy["enabled"])
+        self.assertEqual(dyn_policy["max_hold_bars"], 200)
 
         pure = simulate(frame, _sim_params(_pure_tp_sl=True), _long_once, _never_short, _stop_target)
         self.assertEqual(len(pure), 1)
