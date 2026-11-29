@@ -108,13 +108,40 @@ def _resolve_database_name(config: Optional[Any] = None, database: Optional[str]
     return _resolve_configured_database(config)
 
 
+# Deprecated names from before the gates were renamed. They are still honored so an
+# existing .env keeps its meaning after upgrade; the new name wins when it is set.
+# This never authorizes anything new: "1" is still the only enabling value.
+_LEGACY_GATE_ENV = {
+    "OUTBOX_ENQUEUE_ENABLED": "RETAILBOT2_OUTBOX_ENQUEUE_ENABLED",
+    "PRODUCTION_OUTBOX_ENQUEUE_ENABLED": "RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED",
+}
+_legacy_gate_warned: set = set()
+
+
+def _gate_env(name: str) -> str:
+    """Stripped value of an enqueue-gate env var, falling back to its deprecated name."""
+    value = os.getenv(name)
+    if value is None:
+        legacy = _LEGACY_GATE_ENV.get(name)
+        legacy_value = os.getenv(legacy) if legacy else None
+        if legacy_value is not None:
+            if legacy not in _legacy_gate_warned:
+                _legacy_gate_warned.add(legacy)
+                logging.getLogger("retailbot2.auth").warning(
+                    "%s is deprecated; set %s instead (the new name wins when both are set)", legacy, name
+                )
+            return legacy_value.strip()
+        return ""
+    return value.strip()
+
+
 def get_outbox_enqueue_gate_status(
     database: Optional[str] = None,
     config: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Return the two enqueue-gate env states and combined enqueue_blocked_reason."""
-    outbox_enqueue_enabled = os.getenv("OUTBOX_ENQUEUE_ENABLED", "").strip() == "1"
-    production_enqueue_enabled = os.getenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", "").strip() == "1"
+    outbox_enqueue_enabled = _gate_env("OUTBOX_ENQUEUE_ENABLED") == "1"
+    production_enqueue_enabled = _gate_env("PRODUCTION_OUTBOX_ENQUEUE_ENABLED") == "1"
     resolved_db = (
         database.strip()
         if isinstance(database, str) and database.strip()
@@ -146,7 +173,7 @@ def is_outbox_enqueue_authorized(
     """Validate outbox enqueue authorization against actual connection identity and configuration."""
     if is_observation_only(config):
         return False
-    if os.getenv("OUTBOX_ENQUEUE_ENABLED", "").strip() != "1":
+    if _gate_env("OUTBOX_ENQUEUE_ENABLED") != "1":
         return False
     if config is None:
         logging.getLogger("retailbot2.auth").warning(
@@ -190,7 +217,7 @@ def is_outbox_enqueue_authorized(
         )
         return False
     if actual_db == "crypto_signals" or expected_db == "crypto_signals":
-        if os.getenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", "").strip() != "1":
+        if _gate_env("PRODUCTION_OUTBOX_ENQUEUE_ENABLED") != "1":
             logging.getLogger("retailbot2.auth").warning(
                 "Production outbox enqueue rejected: PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1 is required for database 'crypto_signals'"
             )

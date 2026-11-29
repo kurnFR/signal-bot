@@ -164,13 +164,15 @@ def test_trade_close_alert_suppressed_when_telegram_disabled():
     mock_conn.cursor.return_value = mock_cur
 
     with patch("paper.engine.get_pool") as mock_pool, \
-         patch("notifications.telegram_notifier.send_trade_close_alert") as mock_tg_close:
+         patch("paper.engine._enqueue_paper_telegram_alert") as mock_tg_close, \
+         patch("notifications.telegram_notifier.send_telegram_message") as mock_http:
         mock_pool.return_value.get_connection.return_value = mock_conn
 
         close_position_in_db(pos, exit_price=54000.0, exit_time=1700086400000, exit_reason="TP")
 
         # Telegram close alert must NOT be dispatched because telegram_enabled is False!
         mock_tg_close.assert_not_called()
+        mock_http.assert_not_called()
 
 
 def test_trade_close_alert_dispatched_when_telegram_enabled():
@@ -202,10 +204,11 @@ def test_trade_close_alert_dispatched_when_telegram_enabled():
     mock_conn.cursor.return_value = mock_cur
 
     with patch("paper.engine.get_pool") as mock_pool, \
-         patch("notifications.telegram_notifier.send_trade_close_alert") as mock_tg_close:
+         patch("paper.engine._enqueue_paper_telegram_alert") as mock_tg_close:
         mock_pool.return_value.get_connection.return_value = mock_conn
 
         close_position_in_db(pos, exit_price=54000.0, exit_time=1700086400000, exit_reason="TP")
 
         # Telegram close alert MUST be dispatched because telegram_enabled is True!
         mock_tg_close.assert_called_once()
+        assert mock_tg_close.call_args.kwargs["event_key"] == "paper-exit:999"

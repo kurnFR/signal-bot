@@ -162,6 +162,8 @@ To prevent operational confusion during staging, deployment, and auditing, opera
    - Always validates active connection identity via `SELECT DATABASE()` against the configured database.
    - Fails closed if in observation-only mode (`is_observation_only(config)`).
    - This gate authorizes event persistence ONLY; it never authorizes Telegram delivery, worker startup, or trading.
+   - Deprecated names `RETAILBOT2_OUTBOX_ENQUEUE_ENABLED` and `RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED` are still read when the new name is unset (the new name wins when set, even to `0`), so an existing `.env` keeps its meaning after the rename. They enable nothing the new names would not; only the value `1` opens a gate. A warning is logged once per legacy name in use. Migrate `.env` files to the new names.
+   - Paper trade entry/close alerts use the outbox only when this gate is open. When it is closed (the production default while G-11 is not authorized) they fall back to the previous direct `send_telegram_message` path, which still requires `TELEGRAM_DELIVERY_ENABLED=1`, so alerts are not silently dropped.
 3. **Worker observation mode (`--observation` CLI flag / `OutboxWorker(observation_mode=True)`)**:
    A genuinely read-only queue monitoring mode for standalone workers.
    - **Credential & Authorization Isolation (Work Order 71765):**

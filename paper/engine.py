@@ -1605,9 +1605,26 @@ def _paper_exit_mode_label(order: Dict[str, Any], exit_mode: Optional[str] = Non
 
 
 def _enqueue_paper_telegram_alert(event_key: str, text: str, *, trade_id: int = 0) -> bool:
-    """Enqueue a paper-trading Telegram alert into the durable outbox without network I/O."""
+    """Deliver a paper-trading Telegram alert.
+
+    When the outbox is authorized to enqueue, the alert goes into the durable outbox
+    (no network I/O in the engine loop). When it is not authorized (for example the
+    production enqueue gate is deliberately closed), fall back to the previous direct
+    send so alerts are not silently lost; send_telegram_message still applies its own
+    delivery authorization, so this cannot bypass a delivery gate.
+    """
     from config import MYSQL_CONFIG
-    from paper.outbox_store import OutboxConfig, OutboxStore
+    from paper.outbox_store import OutboxConfig, OutboxStore, get_outbox_enqueue_gate_status
+
+    gate = get_outbox_enqueue_gate_status(database=MYSQL_CONFIG["database"])
+    if gate["enqueue_blocked_reason"] is not None:
+        logger.info(
+            "Outbox enqueue not authorized (%s); sending paper alert %s directly",
+            gate["enqueue_blocked_reason"], event_key,
+        )
+        from notifications.telegram_notifier import send_telegram_message
+        result = send_telegram_message(text)
+        return bool(isinstance(result, dict) and result.get("success"))
 
     conn = get_pool().get_connection()
     try:
