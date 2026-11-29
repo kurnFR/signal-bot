@@ -39,7 +39,7 @@ TEST_DB_NAME = "signal_bot_test"
 
 @pytest.fixture(autouse=True)
 def _enable_outbox_enqueue(monkeypatch):
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
 
 
 def _connection():

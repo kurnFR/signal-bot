@@ -38,6 +38,11 @@ class TestTelegramRouteContracts(unittest.TestCase):
 
     def test_status_exposes_chat_id_only_to_admin(self):
         config = {"is_configured": True, "chat_id": "-100123456789", "token": "test-token"}
+        gate_status = {
+            "outbox_enqueue_enabled": False,
+            "production_enqueue_enabled": False,
+            "enqueue_blocked_reason": "outbox_enqueue_disabled",
+        }
         with (
             patch("web.routes.telegram_routes.get_outbox_counts", return_value={"PENDING": 2}) as counts,
             patch("web.routes.telegram_routes.get_telegram_config", return_value=config),
@@ -45,6 +50,10 @@ class TestTelegramRouteContracts(unittest.TestCase):
             patch(
                 "web.routes.telegram_routes.get_telegram_outbox_authorization",
                 return_value=(None, "explicit_authorization_missing"),
+            ),
+            patch(
+                "web.routes.telegram_routes.get_outbox_enqueue_gate_status",
+                return_value=gate_status,
             ),
         ):
             admin = self._get("/api/telegram/status", "admin")
@@ -55,14 +64,74 @@ class TestTelegramRouteContracts(unittest.TestCase):
         self.assertEqual(admin.status_code, 200)
         self.assertEqual(admin.json(), {
             "delivery_authorized": None, "outbox_blocked_reason": "explicit_authorization_missing",
+            "outbox_enqueue_enabled": False, "production_enqueue_enabled": False,
+            "enqueue_blocked_reason": "outbox_enqueue_disabled",
             "configured": True, "deliveryAuthorized": False, "chatId": "-100123456789", "hasToken": True, "outbox": {"PENDING": 2},
         })
         for response in (trader, viewer):
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json(), {
                 "delivery_authorized": None, "outbox_blocked_reason": "explicit_authorization_missing",
+                "outbox_enqueue_enabled": False, "production_enqueue_enabled": False,
+                "enqueue_blocked_reason": "outbox_enqueue_disabled",
                 "configured": True, "deliveryAuthorized": False, "chatId": None, "hasToken": True,
             })
+
+    def test_status_reports_enqueue_gate_combinations(self):
+        config = {"is_configured": True, "chat_id": "-100123456789", "token": "test-token"}
+        cases = [
+            (
+                "signal_bot_test",
+                {},
+                False,
+                False,
+                "outbox_enqueue_disabled",
+            ),
+            (
+                "crypto_signals",
+                {"OUTBOX_ENQUEUE_ENABLED": "1"},
+                True,
+                False,
+                "production_enqueue_disabled",
+            ),
+            (
+                "crypto_signals",
+                {"OUTBOX_ENQUEUE_ENABLED": "1", "PRODUCTION_OUTBOX_ENQUEUE_ENABLED": "1"},
+                True,
+                True,
+                None,
+            ),
+            (
+                "signal_bot_test",
+                {"OUTBOX_ENQUEUE_ENABLED": "1"},
+                True,
+                False,
+                None,
+            ),
+            (
+                "signal_bot_test",
+                {"OUTBOX_ENQUEUE_ENABLED": "1", "RETAILBOT2_OBSERVATION_ONLY": "1"},
+                True,
+                False,
+                "observation_only",
+            ),
+        ]
+        for db_name, env, exp_outbox, exp_prod, exp_reason in cases:
+            with self.subTest(db=db_name, env=env):
+                with (
+                    patch.dict("os.environ", env, clear=True),
+                    patch.dict("web.routes.telegram_routes.MYSQL_CONFIG", {"database": db_name}),
+                    patch("web.routes.telegram_routes.get_outbox_counts", return_value={}),
+                    patch("web.routes.telegram_routes.get_telegram_config", return_value=config),
+                    patch("web.routes.telegram_routes.is_telegram_delivery_authorized", return_value=True),
+                    patch("web.routes.telegram_routes.get_telegram_outbox_authorization", return_value=(True, None)),
+                ):
+                    resp = self._get("/api/telegram/status", "admin")
+                self.assertEqual(resp.status_code, 200)
+                data = resp.json()
+                self.assertEqual(data["outbox_enqueue_enabled"], exp_outbox)
+                self.assertEqual(data["production_enqueue_enabled"], exp_prod)
+                self.assertEqual(data["enqueue_blocked_reason"], exp_reason)
 
     def test_admin_test_endpoint_returns_mocked_result_without_real_telegram_calls(self):
         result = {

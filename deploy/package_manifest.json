@@ -5,12 +5,12 @@
     "deploy/systemd/retailbot2-outbox-worker.service": "dbd58f1488d16f0704bbcb9be97525319b9cf7e84bc4c65e6940a2f21f8fb67b",
     "deploy/env/outbox-worker.env.example": "407228c6de974c42bee98a73969de046482bb335c860951b040b66d90248ec57",
     "deploy/requirements-worker.txt": "597580c344905b902d0d7ca7f9e17041561e655ec97029288f2d516370f844fa",
-    "paper/outbox_store.py": "31ec75c73fdb6c57d4ec03f28e32d5ee57d3ae7977654956f5a51b4aeb52fd61",
+    "paper/outbox_store.py": "178725bbad0e7f4fec3c3bbf0ce16f0bb4606d9e6f7482537f721445f4caa755",
     "paper/outbox_worker.py": "313587bc8be25704ea52a416c33557df0636a43beb61347046da81e7ea100c45",
     "paper/outbox_transport.py": "84630db3c4666bc3d24df0757e15d42014768ec9d03f856d8c0ca3619d22b8f0",
     "paper/outbox_health.py": "cf960ca054ec08461933a737b6b2a672e3e679f0933d55e1a3126183fdcfcc0a",
     "paper/outbox_retention.py": "7e2f10c2b8a0fed7a0b9cbe0f1f6da62dfd54d410b107d151c6b66d417564642",
     "docs/RETAILBOT2_OUTBOX_OPERATIONAL_RUNBOOK.md": "f257caca1ca2eecfdf540e3fdd2c4cfd3073a32d54a54f8479a53b1937557dbc",
-    "docs/RETAILBOT2_AND_MODERN_UI_RELEASE_GATES.md": "ddd06e26e3bbaf2c457a3172b37ac50b9020b23b74b1e9129ecaaa27dedd15ba"
+    "docs/RETAILBOT2_AND_MODERN_UI_RELEASE_GATES.md": "4c037aa932efc69d84984010b3c4793e9e51e9777bb0b1cc9d388a30c96b5697"
   }
 }

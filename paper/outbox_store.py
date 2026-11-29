@@ -108,6 +108,36 @@ def _resolve_database_name(config: Optional[Any] = None, database: Optional[str]
     return _resolve_configured_database(config)
 
 
+def get_outbox_enqueue_gate_status(
+    database: Optional[str] = None,
+    config: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Return the two enqueue-gate env states and combined enqueue_blocked_reason."""
+    outbox_enqueue_enabled = os.getenv("OUTBOX_ENQUEUE_ENABLED", "").strip() == "1"
+    production_enqueue_enabled = os.getenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", "").strip() == "1"
+    resolved_db = (
+        database.strip()
+        if isinstance(database, str) and database.strip()
+        else _resolve_configured_database(config)
+    )
+
+    blocked_reason: Optional[str] = None
+    if is_observation_only(config):
+        blocked_reason = "observation_only"
+    elif not outbox_enqueue_enabled:
+        blocked_reason = "outbox_enqueue_disabled"
+    elif not resolved_db or resolved_db not in ALLOWED_OUTBOX_ENQUEUE_DATABASES:
+        blocked_reason = "database_not_allowed"
+    elif resolved_db == "crypto_signals" and not production_enqueue_enabled:
+        blocked_reason = "production_enqueue_disabled"
+
+    return {
+        "outbox_enqueue_enabled": outbox_enqueue_enabled,
+        "production_enqueue_enabled": production_enqueue_enabled,
+        "enqueue_blocked_reason": blocked_reason,
+    }
+
+
 def is_outbox_enqueue_authorized(
     config: Optional[Any] = None,
     conn: Optional[Any] = None,
@@ -116,7 +146,7 @@ def is_outbox_enqueue_authorized(
     """Validate outbox enqueue authorization against actual connection identity and configuration."""
     if is_observation_only(config):
         return False
-    if os.getenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "").strip() != "1":
+    if os.getenv("OUTBOX_ENQUEUE_ENABLED", "").strip() != "1":
         return False
     if config is None:
         logging.getLogger("retailbot2.auth").warning(
@@ -160,9 +190,9 @@ def is_outbox_enqueue_authorized(
         )
         return False
     if actual_db == "crypto_signals" or expected_db == "crypto_signals":
-        if os.getenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", "").strip() != "1":
+        if os.getenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", "").strip() != "1":
             logging.getLogger("retailbot2.auth").warning(
-                "Production outbox enqueue rejected: RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1 is required for database 'crypto_signals'"
+                "Production outbox enqueue rejected: PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1 is required for database 'crypto_signals'"
             )
             return False
     return True
@@ -427,11 +457,12 @@ def build_exit_alert_payload(
 class OutboxStore:
     """MariaDB-backed outbox store with advisory lock ownership and claim-token fencing."""
 
-    def __init__(self, config: Any, logger: logging.Logger):
+    def __init__(self, config: Any, logger: logging.Logger, *, init_pool: bool = True):
         self.config = config
         self.logger = logger
         self.pool: Optional[pooling.MySQLConnectionPool] = None
-        self._init_pool()
+        if init_pool:
+            self._init_pool()
 
     def _init_pool(self):
         try:

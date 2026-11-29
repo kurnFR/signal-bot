@@ -332,7 +332,7 @@ def test_telegram_connection(custom_message: Optional[str] = None) -> Dict[str, 
     return {"success": True, "bot": bot_info, "note": "Bot token verified, but TELEGRAM_CHAT_ID is missing"}
 
 
-def send_signal_alert(
+def format_signal_alert_message(
     symbol: str,
     market: str,
     timeframe: str,
@@ -348,8 +348,8 @@ def send_signal_alert(
     ml_model_id: Optional[str] = None,
     ml_generator_model_id: Optional[str] = None,
     exit_mode: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Formats and dispatches an official trade entry signal alert with optional ML gating metadata."""
+) -> str:
+    """Formats an official trade entry signal alert with optional ML gating metadata."""
     safe_symbol = escape(str(symbol))
     safe_market = escape(str(market).upper())
     safe_timeframe = escape(str(timeframe))
@@ -395,6 +395,44 @@ def send_signal_alert(
     msg += (
         f"━━━━━━━━━━━━━━━━━━━━━\n"
         f"⚡ <i>Automated execution active in Paper Trading Engine.</i>"
+    )
+    return msg
+
+
+def send_signal_alert(
+    symbol: str,
+    market: str,
+    timeframe: str,
+    strategy_name: str,
+    direction: str,
+    entry_price: float,
+    stop_loss: float,
+    take_profit: float,
+    initial_risk: float = 0.0,
+    atr: Optional[float] = None,
+    ml_probability: Optional[float] = None,
+    ml_threshold: Optional[float] = None,
+    ml_model_id: Optional[str] = None,
+    ml_generator_model_id: Optional[str] = None,
+    exit_mode: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Formats and dispatches an official trade entry signal alert with optional ML gating metadata."""
+    msg = format_signal_alert_message(
+        symbol=symbol,
+        market=market,
+        timeframe=timeframe,
+        strategy_name=strategy_name,
+        direction=direction,
+        entry_price=entry_price,
+        stop_loss=stop_loss,
+        take_profit=take_profit,
+        initial_risk=initial_risk,
+        atr=atr,
+        ml_probability=ml_probability,
+        ml_threshold=ml_threshold,
+        ml_model_id=ml_model_id,
+        ml_generator_model_id=ml_generator_model_id,
+        exit_mode=exit_mode,
     )
     return send_telegram_message(msg)
 
@@ -461,7 +499,7 @@ def send_news_signal_alert(
     return send_telegram_message(msg)
 
 
-def send_trade_close_alert(
+def format_trade_close_alert_message(
     symbol: str,
     strategy_name: str,
     direction: str,
@@ -472,8 +510,8 @@ def send_trade_close_alert(
     r_multiple: float,
     holding_bars: int,
     ml_generator_model_id: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Dispatches a trade closure notification with realized PnL."""
+) -> str:
+    """Formats a trade closure notification with realized PnL."""
     is_win = r_multiple > 0
     outcome_emoji = "🎉 <b>PROFIT TARGET HIT</b>" if exit_reason == "TP" else (
         "🛡️ <b>TRAILING STOP EXITED</b>" if exit_reason == "TRAIL" else (
@@ -505,6 +543,34 @@ def send_trade_close_alert(
         f"💰 <b>Net Return:</b> <code>{net_return_pct:+.2f}%</code>\n"
         f"📊 <b>Realized R:</b> <code>{r_multiple:+.2f}R</code>\n"
         f"⏱ <b>Close Time:</b> {now_wib}\n"
+    )
+    return msg
+
+
+def send_trade_close_alert(
+    symbol: str,
+    strategy_name: str,
+    direction: str,
+    entry_price: float,
+    exit_price: float,
+    exit_reason: str,
+    net_return_pct: float,
+    r_multiple: float,
+    holding_bars: int,
+    ml_generator_model_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Dispatches a trade closure notification with realized PnL."""
+    msg = format_trade_close_alert_message(
+        symbol=symbol,
+        strategy_name=strategy_name,
+        direction=direction,
+        entry_price=entry_price,
+        exit_price=exit_price,
+        exit_reason=exit_reason,
+        net_return_pct=net_return_pct,
+        r_multiple=r_multiple,
+        holding_bars=holding_bars,
+        ml_generator_model_id=ml_generator_model_id,
     )
     return send_telegram_message(msg)
 

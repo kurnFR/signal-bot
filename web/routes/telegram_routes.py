@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from typing import Optional
 import logging
 from config import MYSQL_CONFIG
-from paper.outbox_store import get_outbox_counts
+from paper.outbox_store import get_outbox_counts, get_outbox_enqueue_gate_status
 from web.auth import require_admin
 from notifications.telegram_notifier import (
     get_telegram_config,
@@ -56,9 +56,13 @@ def get_status(request: Request):
     role = str(getattr(request.state, "user", {}).get("role", "")).lower()
     # The target chat identifier is operationally sensitive; only admins may view it.
     authorization, blocked_reason = get_telegram_outbox_authorization(MYSQL_CONFIG["database"])
+    enqueue_gates = get_outbox_enqueue_gate_status(MYSQL_CONFIG["database"])
     result = {
         "delivery_authorized": authorization,
         "outbox_blocked_reason": blocked_reason,
+        "outbox_enqueue_enabled": enqueue_gates["outbox_enqueue_enabled"],
+        "production_enqueue_enabled": enqueue_gates["production_enqueue_enabled"],
+        "enqueue_blocked_reason": enqueue_gates["enqueue_blocked_reason"],
         "configured": cfg["is_configured"],
         "deliveryAuthorized": is_telegram_delivery_authorized(),
         "chatId": cfg["chat_id"] if role == "admin" else None,

@@ -224,8 +224,8 @@ def test_generic_mysql_credentials_cannot_satisfy_prod_observation(monkeypatch):
 def test_prod_observation_flag_does_not_authorize_enqueue_trading_or_delivery(monkeypatch):
     """RETAILBOT2_PRODUCTION_OUTBOX_OBSERVATION_ENABLED=1 alone never authorizes enqueue, trading, or delivery."""
     monkeypatch.setenv("RETAILBOT2_PRODUCTION_OUTBOX_OBSERVATION_ENABLED", "1")
-    monkeypatch.delenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", raising=False)
-    monkeypatch.delenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", raising=False)
+    monkeypatch.delenv("OUTBOX_ENQUEUE_ENABLED", raising=False)
+    monkeypatch.delenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", raising=False)
     monkeypatch.delenv("RETAILBOT2_ALLOW_TRADING", raising=False)
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
     monkeypatch.delenv("RETAILBOT2_OUTBOX_WORKER_ENABLED", raising=False)

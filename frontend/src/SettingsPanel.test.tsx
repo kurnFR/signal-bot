@@ -762,4 +762,42 @@ describe("SettingsPanel", () => {
       URL.revokeObjectURL = originalRevokeObjectURL;
     }
   });
+
+  it("shows Telegram outbox enqueue blocked reason beside delivery status", async () => {
+    window.localStorage.setItem("token", "admin-session");
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const path = String(input);
+      const json = (payload: unknown, status = 200) =>
+        Promise.resolve(new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } }));
+      if (path === "/api/settings/status") {
+        return json({ database: { status: "ok", host: "db.internal", port: 3306, database: "crypto_signals" }, heartbeats: [] });
+      }
+      if (path === "/api/telegram/status") {
+        return json({
+          configured: true,
+          deliveryAuthorized: true,
+          delivery_authorized: true,
+          outbox_blocked_reason: null,
+          outbox_enqueue_enabled: true,
+          production_enqueue_enabled: false,
+          enqueue_blocked_reason: "production_enqueue_disabled",
+          chatId: "-100123456789",
+          hasToken: true,
+        });
+      }
+      if (path.startsWith("/api/auth/audit-logs")) return json({ items: [] });
+      if (path === "/api/settings/services") return json({ services: [] });
+      if (path === "/api/users") return json({ users: [] });
+      throw new Error("Unexpected endpoint: " + path);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SettingsPanel theme="dark" onToggleTheme={() => undefined} username="admin01" role="admin" />);
+
+    expect(
+      await screen.findByText(/Outbox enqueue is blocked: Production enqueue disabled \(PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1 required\)/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Blocked · Production enqueue disabled \(PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1 required\)/i),
+    ).toBeInTheDocument();
+  });
 });

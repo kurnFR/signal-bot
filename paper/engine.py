@@ -1315,16 +1315,27 @@ def close_position_in_db(
 
     if send_close_alert:
         try:
-            from notifications.telegram_notifier import send_trade_close_alert
-            send_trade_close_alert(
+            from notifications.telegram_notifier import format_trade_close_alert_message
+            msg = format_trade_close_alert_message(
                 symbol=pos["symbol"], strategy_name=pos["strategy_name"], direction=direction,
                 entry_price=entry_price, exit_price=accounting["exit_exec_price"], exit_reason=exit_reason,
                 net_return_pct=accounting["return_pct_on_entry_notional"],
                 r_multiple=accounting["r_multiple"] or 0.0, holding_bars=pos.get("holding_bars", 0),
                 ml_generator_model_id=pos.get("ml_generator_model_id"),
             )
+            pos_id = pos.get("id")
+            event_key = (
+                f"paper-exit:{int(pos_id)}"
+                if pos_id is not None
+                else f"paper-exit:{pos['symbol']}:{pos['timeframe']}:{pos['strategy_name']}:{now_ms}"
+            )
+            _enqueue_paper_telegram_alert(
+                event_key=event_key,
+                text=msg,
+                trade_id=int(pos_id or 0),
+            )
         except Exception as tel_err:
-            logger.warning("Telegram trade close alert failed: %s", tel_err)
+            logger.warning("Telegram trade close alert enqueue failed: %s", tel_err)
     return True
 
 
@@ -1593,14 +1604,41 @@ def _paper_exit_mode_label(order: Dict[str, Any], exit_mode: Optional[str] = Non
     return "Dynamic"
 
 
+def _enqueue_paper_telegram_alert(event_key: str, text: str, *, trade_id: int = 0) -> bool:
+    """Enqueue a paper-trading Telegram alert into the durable outbox without network I/O."""
+    from config import MYSQL_CONFIG
+    from paper.outbox_store import OutboxConfig, OutboxStore
+
+    conn = get_pool().get_connection()
+    try:
+        store = OutboxStore(
+            OutboxConfig(db_name=MYSQL_CONFIG["database"]),
+            logger,
+            init_pool=False,
+        )
+        enqueued = store.enqueue_telegram_outbox_event(
+            event_key=event_key,
+            event_type="operational",
+            payload={"text": text},
+            trade_id=trade_id,
+            conn=conn,
+            deduplicate=True,
+        )
+        if enqueued:
+            conn.commit()
+        return enqueued
+    finally:
+        conn.close()
+
+
 def _send_paper_entry_alert(order: Dict[str, Any], ml_threshold: Optional[float] = None,
                             exit_mode: Optional[str] = None) -> None:
-    """Send the same entry alert for immediate fills and restart-recovered fills."""
+    """Enqueue the same entry alert for immediate fills and restart-recovered fills."""
     try:
-        from notifications.telegram_notifier import send_signal_alert
+        from notifications.telegram_notifier import format_signal_alert_message
         entry_price = float(order["requested_entry_price"])
         stop_loss = float(order["stop_loss"])
-        send_signal_alert(
+        msg = format_signal_alert_message(
             symbol=order["symbol"], market=order["market"], timeframe=order["timeframe"],
             strategy_name=order["strategy_name"], direction=order["direction"],
             entry_price=entry_price, stop_loss=stop_loss,
@@ -1613,8 +1651,19 @@ def _send_paper_entry_alert(order: Dict[str, Any], ml_threshold: Optional[float]
             ml_generator_model_id=order.get("ml_generator_model_id"),
             exit_mode=_paper_exit_mode_label(order, exit_mode),
         )
+        order_id = order.get("id")
+        event_key = (
+            f"paper-entry:{int(order_id)}"
+            if order_id is not None
+            else f"paper-entry:{order['symbol']}:{order['timeframe']}:{order['strategy_name']}:{order.get('signal_candle_time', '')}"
+        )
+        _enqueue_paper_telegram_alert(
+            event_key=event_key,
+            text=msg,
+            trade_id=int(order.get("position_id") or order_id or 0),
+        )
     except Exception as tel_err:
-        logger.warning("Telegram entry alert failed for paper order #%s: %s", order.get("id"), tel_err)
+        logger.warning("Telegram entry alert enqueue failed for paper order #%s: %s", order.get("id"), tel_err)
 
 
 def _trade_from_order(order):

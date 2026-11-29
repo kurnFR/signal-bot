@@ -137,10 +137,10 @@ def make_test_db(conn=None, config=None):
 
 def test_actual_signal_bot_test_connection_permits_enqueue_with_delivery_unset(monkeypatch):
     """1. Actual signal_bot_test connection identity permits enqueue with delivery authorization unset."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
-    monkeypatch.delenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", raising=False)
+    monkeypatch.delenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", raising=False)
 
     config = SimpleNamespace(db_name="signal_bot_test", observation_only=False, allow_trading=True)
     cursor = MockCursor(db_name="signal_bot_test")
@@ -168,10 +168,10 @@ def test_actual_signal_bot_test_connection_permits_enqueue_with_delivery_unset(m
 
 def test_config_signal_bot_test_actual_connection_reports_another_db_rejected(monkeypatch):
     """2. Config says signal_bot_test, actual connection reports another database: reject."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
-    monkeypatch.delenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", raising=False)
+    monkeypatch.delenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", raising=False)
 
     config = SimpleNamespace(db_name="signal_bot_test", observation_only=False, allow_trading=True)
     cursor = MockCursor(db_name="other_database")
@@ -196,10 +196,10 @@ def test_config_signal_bot_test_actual_connection_reports_another_db_rejected(mo
 
 def test_config_crypto_signals_actual_connection_signal_bot_test_rejected(monkeypatch):
     """3. Config says crypto_signals, actual connection reports signal_bot_test: reject (identity mismatch)."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
-    monkeypatch.delenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", raising=False)
+    monkeypatch.delenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", raising=False)
 
     config = SimpleNamespace(db_name="crypto_signals", observation_only=False, allow_trading=True)
     cursor = MockCursor(db_name="signal_bot_test")
@@ -224,23 +224,23 @@ def test_config_crypto_signals_actual_connection_signal_bot_test_rejected(monkey
 
 def test_config_agrees_with_actual_connection_database_accepted(monkeypatch):
     """4. Config and actual connection identity agree on allowlisted databases: accept."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
-    monkeypatch.delenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", raising=False)
+    monkeypatch.delenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", raising=False)
 
     # 4a. signal_bot_test match
     cfg_test = SimpleNamespace(db_name="signal_bot_test", observation_only=False)
     conn_test = MockConnection(MockCursor(db_name="signal_bot_test"))
     assert is_outbox_enqueue_authorized(cfg_test, conn=conn_test) is True
 
-    # 4b. crypto_signals match without RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED: rejected (WO71764)
+    # 4b. crypto_signals match without PRODUCTION_OUTBOX_ENQUEUE_ENABLED: rejected (WO71764)
     cfg_prod = SimpleNamespace(db_name="crypto_signals", observation_only=False)
     conn_prod = MockConnection(MockCursor(db_name="crypto_signals"))
     assert is_outbox_enqueue_authorized(cfg_prod, conn=conn_prod) is False
 
     # 4c. crypto_signals match with BOTH flags set to '1': accepted in unit test
-    monkeypatch.setenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", "1")
     assert is_outbox_enqueue_authorized(cfg_prod, conn=conn_prod) is True
 
 
@@ -250,7 +250,7 @@ def test_config_agrees_with_actual_connection_database_accepted(monkeypatch):
 
 def test_missing_configuration_fails_closed(monkeypatch):
     """5. Missing configuration (None or missing db_name) fails closed."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
 
     cursor = MockCursor(db_name="signal_bot_test")
@@ -279,7 +279,7 @@ def test_missing_configuration_fails_closed(monkeypatch):
 
 def test_missing_connection_fails_closed(monkeypatch):
     """6. Missing connection (conn is None) fails closed."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
 
     config = SimpleNamespace(db_name="signal_bot_test", observation_only=False)
@@ -300,7 +300,7 @@ def test_missing_connection_fails_closed(monkeypatch):
 
 def test_select_database_returns_null_rejected(monkeypatch):
     """7. SELECT DATABASE() returns NULL/None: reject."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
 
     config = SimpleNamespace(db_name="signal_bot_test", observation_only=False)
@@ -326,7 +326,7 @@ def test_select_database_returns_null_rejected(monkeypatch):
 
 def test_database_identity_query_raises_exception_rejected(monkeypatch):
     """8. Database identity query raises an exception: reject."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
 
     config = SimpleNamespace(db_name="signal_bot_test", observation_only=False)
@@ -352,7 +352,7 @@ def test_database_identity_query_raises_exception_rejected(monkeypatch):
 
 def test_unallowlisted_actual_database_rejected(monkeypatch):
     """9. Unallowlisted actual database: reject."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
 
     bad_dbs = [
@@ -381,9 +381,9 @@ def test_unallowlisted_actual_database_rejected(monkeypatch):
 def test_enqueue_flag_unset_rejected(monkeypatch, flag_value):
     """10. Enqueue flag unset or not '1': reject."""
     if flag_value is None:
-        monkeypatch.delenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", raising=False)
+        monkeypatch.delenv("OUTBOX_ENQUEUE_ENABLED", raising=False)
     else:
-        monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", flag_value)
+        monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", flag_value)
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
 
@@ -410,7 +410,7 @@ def test_enqueue_flag_unset_rejected(monkeypatch, flag_value):
 
 def test_observation_only_mode_rejected(monkeypatch):
     """11. Observation-only mode (via config or environment) strictly suppresses outbox enqueue."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
 
     cursor = MockCursor(db_name="signal_bot_test")
@@ -442,7 +442,7 @@ def test_observation_only_mode_rejected(monkeypatch):
 @pytest.mark.parametrize("delivery_val", [None, "", "0", "false", "no", "arbitrary"])
 def test_delivery_authorization_unset_enqueue_remains_possible(monkeypatch, delivery_val):
     """12. Enqueue authorization is independent of RETAILBOT2_ALLOW_TELEGRAM_DELIVERY."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
     if delivery_val is None:
         monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
@@ -461,7 +461,7 @@ def test_delivery_authorization_unset_enqueue_remains_possible(monkeypatch, deli
 @pytest.mark.parametrize("delivery_val", [None, "", "0", "false"])
 def test_delivery_remains_blocked_without_delivery_authorization(monkeypatch, delivery_val):
     """13. External Telegram delivery remains strictly blocked when RETAILBOT2_ALLOW_TELEGRAM_DELIVERY is not '1'."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     if delivery_val is None:
         monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
     else:
@@ -486,7 +486,7 @@ def test_delivery_remains_blocked_without_delivery_authorization(monkeypatch, de
 
 def test_unauthorized_dispatch_makes_zero_http_requests(monkeypatch):
     """14. Network transport boundary is never reached when delivery is unauthorized."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
 
     def fail_http(*args, **kwargs):
@@ -515,13 +515,13 @@ def test_unauthorized_dispatch_makes_zero_http_requests(monkeypatch):
 # ═══════════════════════════════════════════════════════════════════
 
 def test_enqueue_authorization_cannot_start_or_activate_worker(monkeypatch):
-    """15. Enabling RETAILBOT2_OUTBOX_ENQUEUE_ENABLED=1 alone does not activate outbox_worker in supervisor."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    """15. Enabling OUTBOX_ENQUEUE_ENABLED=1 alone does not activate outbox_worker in supervisor."""
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_OUTBOX_WORKER_ENABLED", raising=False)
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
 
     env = {
-        "RETAILBOT2_OUTBOX_ENQUEUE_ENABLED": "1",
+        "OUTBOX_ENQUEUE_ENABLED": "1",
     }
     processes = run_all.build_processes(env)
     assert "retailbot2_outbox" not in processes
@@ -548,10 +548,10 @@ def test_enqueue_authorization_cannot_start_or_activate_worker(monkeypatch):
 
 def test_no_default_outbox_config_fallback_when_configuration_absent(monkeypatch):
     """20. Absence of config fails closed; no fallback to OutboxConfig() defaults."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
-    monkeypatch.delenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", raising=False)
+    monkeypatch.delenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", raising=False)
 
     cursor = MockCursor(db_name="signal_bot_test")
     conn = MockConnection(cursor)
@@ -569,7 +569,7 @@ def test_no_default_outbox_config_fallback_when_configuration_absent(monkeypatch
 
 def test_caller_supplied_database_string_never_proves_connection_identity(monkeypatch):
     """21. Caller-supplied database parameter cannot authorize enqueue without valid connection identity."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_OBSERVATION_ONLY", raising=False)
 
     config = SimpleNamespace(db_name="signal_bot_test", observation_only=False)
@@ -595,8 +595,8 @@ def test_caller_supplied_database_string_never_proves_connection_identity(monkey
 def test_production_startup_safety_unchanged(monkeypatch):
     """22. Clean production environment (no flags set) defaults to all gates closed."""
     for key in [
-        "RETAILBOT2_OUTBOX_ENQUEUE_ENABLED",
-        "RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED",
+        "OUTBOX_ENQUEUE_ENABLED",
+        "PRODUCTION_OUTBOX_ENQUEUE_ENABLED",
         "RETAILBOT2_OUTBOX_WORKER_ENABLED",
         "RETAILBOT2_ALLOW_TELEGRAM_DELIVERY",
         "RETAILBOT2_ALLOW_DIRECT_TELEGRAM",
@@ -624,12 +624,12 @@ def test_production_startup_safety_unchanged(monkeypatch):
 
 @pytest.mark.parametrize("flag_value", [None, "", "0", "false", "no", "yes", "true", "2", "ENABLE", "ENABLED"])
 def test_production_enqueue_gate_fails_closed_on_invalid_flags(monkeypatch, flag_value):
-    """23. For crypto_signals, any value of RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED other than '1' fails closed."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
+    """23. For crypto_signals, any value of PRODUCTION_OUTBOX_ENQUEUE_ENABLED other than '1' fails closed."""
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
     if flag_value is None:
-        monkeypatch.delenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", raising=False)
+        monkeypatch.delenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", raising=False)
     else:
-        monkeypatch.setenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", flag_value)
+        monkeypatch.setenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", flag_value)
 
     cfg_prod = SimpleNamespace(db_name="crypto_signals", observation_only=False)
     conn_prod = MockConnection(MockCursor(db_name="crypto_signals"))
@@ -642,9 +642,9 @@ def test_production_enqueue_gate_fails_closed_on_invalid_flags(monkeypatch, flag
 # ═══════════════════════════════════════════════════════════════════
 
 def test_production_flag_alone_does_not_authorize_any_operation(monkeypatch):
-    """24. RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1 alone never authorizes enqueue, delivery, or worker startup."""
-    monkeypatch.delenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", raising=False)
-    monkeypatch.setenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", "1")
+    """24. PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1 alone never authorizes enqueue, delivery, or worker startup."""
+    monkeypatch.delenv("OUTBOX_ENQUEUE_ENABLED", raising=False)
+    monkeypatch.setenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", "1")
     monkeypatch.delenv("RETAILBOT2_ALLOW_TELEGRAM_DELIVERY", raising=False)
     monkeypatch.delenv("RETAILBOT2_ALLOW_TRADING", raising=False)
     monkeypatch.delenv("RETAILBOT2_OUTBOX_WORKER_ENABLED", raising=False)
@@ -668,8 +668,8 @@ def test_production_flag_alone_does_not_authorize_any_operation(monkeypatch):
 
 def test_production_gate_preserves_connection_verification_and_observation_rejection(monkeypatch):
     """25. When both enqueue flags are '1', connection identity, agreement, and observation-mode checks still apply."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
-    monkeypatch.setenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.setenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", "1")
 
     cfg_prod = SimpleNamespace(db_name="crypto_signals", observation_only=False)
 
@@ -704,8 +704,8 @@ def test_production_gate_preserves_connection_verification_and_observation_rejec
 
 def test_safe_rejection_logging_without_sensitive_payloads(monkeypatch, caplog):
     """26. Rejection logs clear warning reason without credentials or sensitive payloads."""
-    monkeypatch.setenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "1")
-    monkeypatch.delenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", raising=False)
+    monkeypatch.setenv("OUTBOX_ENQUEUE_ENABLED", "1")
+    monkeypatch.delenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", raising=False)
 
     cfg_prod = SimpleNamespace(db_name="crypto_signals", observation_only=False)
     conn_prod = MockConnection(MockCursor(db_name="crypto_signals"))
@@ -714,7 +714,7 @@ def test_safe_rejection_logging_without_sensitive_payloads(monkeypatch, caplog):
         res = is_outbox_enqueue_authorized(cfg_prod, conn=conn_prod)
 
     assert res is False
-    assert any("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1 is required" in record.message for record in caplog.records)
+    assert any("PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1 is required" in record.message for record in caplog.records)
     # Ensure no sensitive words appear in logged records
     for record in caplog.records:
         msg = record.message.lower()
