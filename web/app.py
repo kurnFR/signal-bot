@@ -198,7 +198,12 @@ PASSWORD_CHANGE_ALLOWED_PATHS = {
     "/api/auth/logout",
     "/api/auth/change-password",
 }
-ADMIN_ONLY_PREFIXES = ("/api/settings", "/api/auth/audit-logs", "/api/news/settings", "/api/master-data/dataset")
+# Resetting the circuit breaker re-enables entries after an emergency stop, so it
+# is admin-only; tripping the stop stays available to traders (it only reduces risk).
+ADMIN_ONLY_PREFIXES = (
+    "/api/settings", "/api/auth/audit-logs", "/api/news/settings", "/api/master-data/dataset",
+    "/api/paper/circuit-breakers/reset",
+)
 ADMIN_OR_TRADER_PREFIXES = (
     "/api/master-data/backfill",
     "/api/master-data/build-features",
