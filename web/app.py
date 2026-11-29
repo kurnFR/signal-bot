@@ -258,7 +258,6 @@ AUTHENTICATED_READ_PATHS = (
     "/api/ml/models/{model_id}",
     "/api/ml/generator-models",
     "/api/ml/retraining/status",
-    "/api/ml/rl/models",
     "/api/news/stats",
     "/api/news/signals",
     "/api/news/events",

@@ -133,11 +133,14 @@ MUTATION_EXCEPTIONS = {
     ("DELETE", "/api/wallets/tracked"): (
         "Address-based legacy alias. Modern uses the ID route.", "Wallet Tracking", date(2027, 2, 25),
     ),
-    ("POST", "/api/ml/rl/train"): (
-        "Research endpoint awaiting a UI or retirement decision.", "ML Studio", date(2026, 12, 27),
+    ("DELETE", "/api/backtest/runs/1"): (
+        "Admin-only history cleanup endpoint; Modern UI delete button pending.", "Backtest Studio", date(2027, 2, 25),
     ),
-    ("POST", "/api/ml/walk-forward"): (
-        "Research endpoint awaiting a UI or retirement decision.", "ML Studio", date(2026, 12, 27),
+    ("DELETE", "/api/ml/experiments/1"): (
+        "Admin-only artifact cleanup endpoint; Modern UI delete button pending.", "ML Studio", date(2027, 2, 25),
+    ),
+    ("DELETE", "/api/ml/models/1"): (
+        "Admin-only artifact cleanup endpoint; Modern UI delete button pending.", "ML Studio", date(2027, 2, 25),
     ),
     # Step 3: POST /api/research/retailbot2/control and /strategies were
     # retired with the worker, so they are no longer registered routes at

@@ -16,5 +16,4 @@ The previous workflow audit is available in Git history. Browser acceptance agai
 
 ## Pending owner decisions for research endpoints
 
-- ML reinforcement-learning training and model listing, plus walk-forward analysis, need a usage decision before the Modern UI adds workflows for them. The proposed default is deprecation if the owner no longer uses them.
 - The retired RetailBot2 research control can remain available as read-only status in Settings under RetailBot2 Archive, subject to the owner's decision.
