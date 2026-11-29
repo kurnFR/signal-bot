@@ -1824,7 +1824,7 @@ export function PaperTradingPanel({ initialStrategyId, onInitialStrategyApplied,
                   </button>
                 ))}
               </div>
-              <small>{deployExitMode === "pure" ? "New trades exit only on TP/SL — no trailing stop, no timeout." : "New trades use trailing stop and timeout, as before."}</small>
+              <small>{deployExitMode === "pure" ? "New trades exit only on TP/SL — no trailing stop, no timeout." : "New trades use the strategy’s dynamic exits: TP/SL with a max-hold timeout (trailing only if enabled in parameters)."}</small>
             </div>
 
             <div style={{ marginBottom: "16px" }}>

@@ -19,6 +19,7 @@ from paper.engine import (
 )
 from backtest.strategies import STRATEGIES, PAIRS_STRATEGIES
 from config import PAIRS_BASE_SYMBOL
+from backtest.strategies.retail_death_trap import RETAILBOT2_STRATEGY_NAMES
 from backtest.custom_strategy import paper_strategy_registry
 from paper.orders import (
     OrderTransitionConflict, OrderValidationError, cancel_pending_order, list_orders,
@@ -30,6 +31,27 @@ router = APIRouter(prefix="/api/paper", tags=["paper-trading"])
 def _is_known_paper_strategy(strategy_name: str) -> bool:
     name = (strategy_name or "").strip()
     return name in paper_strategy_registry(STRATEGIES) or name in OVERLAY_STRATEGIES
+
+
+def _audit(request: Optional[Request], action: str, details: Dict[str, Any]) -> None:
+    """Best-effort audit entry for a trading control (never blocks the action)."""
+    try:
+        user = getattr(getattr(request, "state", None), "user", None) or {}
+        ip = request.client.host if request is not None and request.client else "unknown"
+        log_audit(action, str(user.get("username", "unknown")), user.get("id"), details, ip)
+    except Exception:  # pragma: no cover - audit must never break a control
+        logging.getLogger("web.paper_routes").warning("Paper audit entry failed for %s", action)
+
+
+def _require_explicit_timeframe(strategy_name: str, timeframe_given: bool) -> None:
+    """RetailBot2-family strategies ran on 15m; silently defaulting to 1d would
+    create (or update) a different deployment than the caller meant."""
+    if strategy_name in RETAILBOT2_STRATEGY_NAMES and not timeframe_given:
+        raise HTTPException(
+            status_code=400,
+            detail="timeframe is required for RetailBot2-family strategies (the original bot ran 15m); "
+                   "choose one of: 15m, 1h, 4h, 1d.",
+        )
 
 
 class PaperConfigRequest(BaseModel):
@@ -80,6 +102,7 @@ def cancel_paper_order(request: Request, order_id: int = Path(..., gt=0)):
         raise HTTPException(status_code=401, detail="Authenticated user identity is unavailable")
     try:
         cancel_pending_order(order_id, actor_user_id=actor_user_id)
+        _audit(request, "PAPER_ORDER_CANCELLED", {"order_id": order_id})
         return {"status": "cancelled", "order_id": order_id}
     except OrderTransitionConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc))
@@ -159,6 +182,7 @@ def update_config(req: PaperConfigRequest, request: Request = None):
             status_code=400,
             detail="Unknown executable paper strategy. Refresh the Strategy Library and select a registered strategy.",
         )
+    _require_explicit_timeframe(strategy_name, "timeframe" in req.model_fields_set)
     if req.market.strip().lower() not in {"spot", "futures"}:
         raise HTTPException(status_code=400, detail="market must be spot or futures")
     if req.timeframe.strip() not in {"15m", "1h", "4h", "1d"}:
@@ -195,6 +219,15 @@ def update_config(req: PaperConfigRequest, request: Request = None):
         user = request.state.user
         log_audit("PAPER_CONFIG_CLONED", user["username"], user["id"], {"config_id": res["id"]},
                   request.client.host if request.client else "unknown")
+    else:
+        _audit(request, "PAPER_CONFIG_SAVED", {
+            "config_id": res.get("id") if isinstance(res, dict) else None,
+            "symbol": req.symbol.strip().upper(), "market": req.market.strip().lower(),
+            "timeframe": req.timeframe.strip(), "strategy_name": strategy_name,
+            "is_active": req.is_active, "allocated_capital": req.allocated_capital,
+            "risk_per_trade_pct": req.risk_per_trade_pct,
+            **({"params": req.params} if "params" in req.model_fields_set else {}),
+        })
     return res
 
 
@@ -204,11 +237,12 @@ class BatchPaperConfigRequest(BaseModel):
 
 
 @router.post("/configs/batch")
-def batch_update_configs(req: BatchPaperConfigRequest):
+def batch_update_configs(req: BatchPaperConfigRequest, request: Request = None):
     strategy_name = req.strategy_name.strip()
     action = req.action.strip().lower()
     try:
         count = batch_update_paper_configs(strategy_name, action)
+        _audit(request, "PAPER_CONFIG_BATCH", {"strategy_name": strategy_name, "action": action, "updated": count})
         return {
             "status": "success",
             "strategy": strategy_name,
@@ -227,7 +261,7 @@ class PaperReportPreferences(BaseModel):
 
 
 @router.post("/configs/preferences")
-def update_report_preferences(req: PaperReportPreferences):
+def update_report_preferences(req: PaperReportPreferences, request: Request = None):
     symbol = req.symbol.upper() if req.symbol else None
     strategy = req.strategy_name.strip() if req.strategy_name else None
     if not symbol and not strategy:
@@ -239,6 +273,7 @@ def update_report_preferences(req: PaperReportPreferences):
     else:
         action = "telegram_all_on" if req.telegram_enabled else "telegram_all_off"
     count = batch_update_paper_configs(strategy, action, symbol=symbol)
+    _audit(request, "PAPER_CONFIG_BATCH", {"strategy_name": strategy, "symbol": symbol, "action": action, "updated": count})
     return {"status": "success", "updated": count}
 
 
@@ -253,6 +288,11 @@ class PaperDeploymentPatch(BaseModel):
     telegram_enabled: Optional[bool] = None
     report_enabled: Optional[bool] = None
     params: Optional[Dict[str, Any]] = None
+    merge_params: bool = Field(
+        False,
+        description="false (default): params REPLACES the stored overrides (omitted keys revert to defaults). "
+                    "true: params is merged into the stored overrides; a null value removes that key.",
+    )
 
 
 @router.patch("/configs/{config_id}")
@@ -270,8 +310,21 @@ def edit_deployment(req: PaperDeploymentPatch, config_id: int = Path(..., gt=0),
             req.ml_model_id if "ml_model_id" in req.model_fields_set else config.get("ml_model_id"), True,
         )
     patch_data = req.model_dump(exclude_none=True)
+    patch_data.pop("merge_params", None)
     if "params" in req.model_fields_set:
-        patch_data["strategy_params"] = req.params if req.params else None
+        if req.merge_params and req.params:
+            current_cfg = next((row for row in get_paper_configs() if row["id"] == config_id), None)
+            if current_cfg is None:
+                raise HTTPException(status_code=404, detail="Paper deployment not found")
+            merged = dict(current_cfg.get("strategy_params") or {})
+            for key, value in req.params.items():
+                if value is None:
+                    merged.pop(key, None)
+                else:
+                    merged[key] = value
+            patch_data["strategy_params"] = merged or None
+        else:
+            patch_data["strategy_params"] = req.params if req.params else None
     patch_data.pop("params", None)
     model_fields = {"ml_model_id", "ml_generator_model_id"} & req.model_fields_set
     patch_data.update({field: getattr(req, field) for field in model_fields})
@@ -289,6 +342,13 @@ def edit_deployment(req: PaperDeploymentPatch, config_id: int = Path(..., gt=0),
         raise HTTPException(status_code=503, detail="Paper deployment could not be saved.") from exc
     if not updated:
         raise HTTPException(status_code=404, detail="Paper deployment not found")
+    changed_fields = sorted(f for f in req.model_fields_set if f != "merge_params")
+    _audit(request, "PAPER_CONFIG_UPDATED", {
+        "config_id": config_id, "fields": changed_fields,
+        **{f: getattr(req, f) for f in ("is_active", "allocated_capital", "risk_per_trade_pct",
+                                         "telegram_enabled", "report_enabled") if f in req.model_fields_set},
+        **({"params": req.params, "merge_params": req.merge_params} if "params" in req.model_fields_set else {}),
+    })
     if changes:
         user = request.state.user
         log_audit("PAPER_CONFIG_MODELS_UPDATED", user["username"], user["id"],
@@ -302,11 +362,12 @@ def edit_deployment(req: PaperDeploymentPatch, config_id: int = Path(..., gt=0),
 
 
 @router.delete("/configs/{config_id}")
-def delete_config(config_id: int = Path(..., gt=0)):
+def delete_config(request: Request, config_id: int = Path(..., gt=0)):
     try:
         deleted = delete_paper_config(config_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="Paper config not found")
+        _audit(request, "PAPER_CONFIG_ARCHIVED", {"config_id": config_id})
         return {"status": "success", "id": config_id}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -331,9 +392,11 @@ def purge_config(request: Request, config_id: int = Path(..., gt=0), allow_unarc
 
 
 @router.post("/positions/{position_id}/close")
-def close_position(position_id: int = Path(..., gt=0)):
+def close_position(request: Request, position_id: int = Path(..., gt=0)):
     try:
         res = manual_close_position(position_id)
+        _audit(request, "PAPER_POSITION_CLOSED_MANUAL", {
+            "position_id": position_id, "status": res.get("status") if isinstance(res, dict) else None})
         return res
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -377,7 +440,7 @@ class DeployStrategyRequest(BaseModel):
 
 
 @router.post("/deploy")
-def deploy_strategy(req: DeployStrategyRequest):
+def deploy_strategy(req: DeployStrategyRequest, request: Request = None):
     if not math.isfinite(req.allocated_capital) or not math.isfinite(req.risk_per_trade_pct):
         raise HTTPException(status_code=400, detail="allocated_capital and risk_per_trade_pct must be finite")
     if req.rank_score is not None and not math.isfinite(req.rank_score):
@@ -403,6 +466,7 @@ def deploy_strategy(req: DeployStrategyRequest):
             status_code=400,
             detail="Unknown executable paper strategy. Refresh the Strategy Library and select a registered strategy.",
         )
+    _require_explicit_timeframe(strategy_name, "timeframe" in req.model_fields_set)
     if market not in {"spot", "futures"}:
         raise HTTPException(status_code=400, detail="market must be spot or futures")
     if timeframe not in {"15m", "1h", "4h", "1d"}:
@@ -421,12 +485,22 @@ def deploy_strategy(req: DeployStrategyRequest):
             ml_model_id=req.ml_model_id.strip() if req.ml_model_id else None,
             telegram_enabled=req.send_telegram if send_telegram_set else None,
             report_enabled=True if send_telegram_set else None,
-            strategy_params=req.params,
+            # Omitted params must PRESERVE a re-deployed config's stored overrides
+            # (e.g. PURE_TP_SL); passing None here wiped them to NULL.
+            strategy_params=req.params if "params" in req.model_fields_set else _UNSET,
         )
     except ValueError as exc:
         # Same contract as POST /api/paper/configs: a rejected deployment
         # (e.g. COMPOSITE, which is research-only) is a 400, not a 500.
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    _audit(request, "PAPER_STRATEGY_DEPLOYED", {
+        "config_id": res.get("id") if isinstance(res, dict) else None,
+        "symbol": req.symbol.strip().upper(), "market": market, "timeframe": timeframe,
+        "strategy_name": strategy_name, "allocated_capital": req.allocated_capital,
+        "risk_per_trade_pct": req.risk_per_trade_pct,
+        **({"params": req.params} if "params" in req.model_fields_set else {}),
+    })
 
     # 2. Telegram deployment alert
     telegram_res = None
@@ -482,16 +556,18 @@ def get_circuit_breakers():
 
 
 @router.post("/circuit-breakers/emergency-stop")
-def trip_circuit_breaker(reason: str = "Manual emergency stop via Web Dashboard"):
+def trip_circuit_breaker(request: Request, reason: str = "Manual emergency stop via Web Dashboard"):
     from paper.circuit_breaker import trip_emergency_stop, get_circuit_breaker_status
     trip_emergency_stop(reason)
+    _audit(request, "PAPER_EMERGENCY_STOP", {"reason": reason[:200]})
     return {"status": "success", "message": reason, "breaker": get_circuit_breaker_status()}
 
 
 @router.post("/circuit-breakers/reset")
-def reset_circuit_breaker():
+def reset_circuit_breaker(request: Request):
     from paper.circuit_breaker import reset_emergency_stop, get_circuit_breaker_status
     reset_emergency_stop()
+    _audit(request, "PAPER_BREAKER_RESET", {})
     return {"status": "success", "message": "Circuit breaker reset", "breaker": get_circuit_breaker_status()}
 
 
