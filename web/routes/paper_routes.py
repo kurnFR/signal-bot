@@ -408,6 +408,7 @@ def deploy_strategy(req: DeployStrategyRequest):
     if timeframe not in {"15m", "1h", "4h", "1d"}:
         raise HTTPException(status_code=400, detail="timeframe must be one of: 15m, 1h, 4h, 1d")
     # 1. Update/Add paper config
+    send_telegram_set = "send_telegram" in req.model_fields_set
     try:
         res = set_paper_config(
             req.symbol.strip().upper(),
@@ -418,8 +419,8 @@ def deploy_strategy(req: DeployStrategyRequest):
             allocated_capital=req.allocated_capital,
             risk_per_trade_pct=req.risk_per_trade_pct,
             ml_model_id=req.ml_model_id.strip() if req.ml_model_id else None,
-            telegram_enabled=req.send_telegram,
-            report_enabled=True,
+            telegram_enabled=req.send_telegram if send_telegram_set else None,
+            report_enabled=True if send_telegram_set else None,
             strategy_params=req.params,
         )
     except ValueError as exc:
