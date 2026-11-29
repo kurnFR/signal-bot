@@ -2,7 +2,7 @@ import { Key, MessageCircle, Moon, Plus, RefreshCw, ShieldCheck, Sun, Trash2, Us
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, apiRequest } from "./lib/api";
 import { changePassword, AuthRequestError } from "./lib/auth";
-import { fetchTelegramStatus, sendTelegramTestPing, TelegramActionError, type TelegramStatus } from "./lib/telegram";
+import { fetchTelegramStatus, formatEnqueueBlockedReason, sendTelegramTestPing, TelegramActionError, type TelegramStatus } from "./lib/telegram";
 import { fetchAdminSystemStatus, type AdminSystemStatusResponse } from "./lib/systemStatus";
 import { AuditLogsSection } from "./components/AuditLogsSection";
 import { ServicesSection } from "./components/ServicesSection";
@@ -990,6 +990,9 @@ export function SettingsPanel({ theme, onToggleTheme, username, role, license }:
           telegramStatus.delivery_authorized === null || telegramStatus.outbox_blocked_reason) && (
           <div className="api-error" role="alert">Telegram delivery is not authorized; queued alerts are waiting.</div>
         )}
+        {telegramStatus?.enqueue_blocked_reason && (
+          <div className="api-error" role="alert">Outbox enqueue is blocked: {formatEnqueueBlockedReason(telegramStatus.enqueue_blocked_reason)}.</div>
+        )}
         {telegramStatus && <>
           <div className="settings-telegram-status">
             <div><span>Configuration</span><strong>{
@@ -998,6 +1001,13 @@ export function SettingsPanel({ theme, onToggleTheme, username, role, license }:
                 : telegramStatus.deliveryAuthorized
                   ? "Configured · delivery enabled"
                   : "Configured · delivery disabled"
+            }</strong></div>
+            <div><span>Outbox enqueue</span><strong>{
+              telegramStatus.enqueue_blocked_reason
+                ? `Blocked · ${formatEnqueueBlockedReason(telegramStatus.enqueue_blocked_reason)}`
+                : telegramStatus.outbox_enqueue_enabled
+                  ? "Enabled"
+                  : "Unknown"
             }</strong></div>
             <div><span>Telegram outbox</span><strong>{telegramStatus.outbox == null ? "Unavailable" :
               Object.entries(telegramStatus.outbox).map(([state, count]) => count + " " + state).join(", ") || "Empty"}</strong></div>

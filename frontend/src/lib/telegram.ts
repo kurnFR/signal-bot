@@ -6,8 +6,22 @@ export interface TelegramStatus {
   deliveryAuthorized?: boolean;
   delivery_authorized?: boolean | null;
   outbox_blocked_reason?: string | null;
+  outbox_enqueue_enabled?: boolean;
+  production_enqueue_enabled?: boolean;
+  enqueue_blocked_reason?: string | null;
   chatId: string | null;
   hasToken: boolean;
+}
+
+const ENQUEUE_BLOCKED_LABELS: Record<string, string> = {
+  outbox_enqueue_disabled: "Outbox enqueue disabled (RETAILBOT2_OUTBOX_ENQUEUE_ENABLED=1 required)",
+  production_enqueue_disabled: "Production enqueue disabled (RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1 required)",
+  observation_only: "Observation-only mode active",
+  database_not_allowed: "Database not in outbox enqueue allowlist",
+};
+
+export function formatEnqueueBlockedReason(reason: string): string {
+  return ENQUEUE_BLOCKED_LABELS[reason] ?? reason;
 }
 export interface TelegramTestResult {
   success: boolean;

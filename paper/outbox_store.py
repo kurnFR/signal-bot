@@ -108,6 +108,36 @@ def _resolve_database_name(config: Optional[Any] = None, database: Optional[str]
     return _resolve_configured_database(config)
 
 
+def get_outbox_enqueue_gate_status(
+    database: Optional[str] = None,
+    config: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Return the two enqueue-gate env states and combined enqueue_blocked_reason."""
+    outbox_enqueue_enabled = os.getenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "").strip() == "1"
+    production_enqueue_enabled = os.getenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", "").strip() == "1"
+    resolved_db = (
+        database.strip()
+        if isinstance(database, str) and database.strip()
+        else _resolve_configured_database(config)
+    )
+
+    blocked_reason: Optional[str] = None
+    if is_observation_only(config):
+        blocked_reason = "observation_only"
+    elif not outbox_enqueue_enabled:
+        blocked_reason = "outbox_enqueue_disabled"
+    elif not resolved_db or resolved_db not in ALLOWED_OUTBOX_ENQUEUE_DATABASES:
+        blocked_reason = "database_not_allowed"
+    elif resolved_db == "crypto_signals" and not production_enqueue_enabled:
+        blocked_reason = "production_enqueue_disabled"
+
+    return {
+        "outbox_enqueue_enabled": outbox_enqueue_enabled,
+        "production_enqueue_enabled": production_enqueue_enabled,
+        "enqueue_blocked_reason": blocked_reason,
+    }
+
+
 def is_outbox_enqueue_authorized(
     config: Optional[Any] = None,
     conn: Optional[Any] = None,
