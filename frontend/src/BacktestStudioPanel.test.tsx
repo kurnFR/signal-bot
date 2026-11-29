@@ -553,4 +553,84 @@ describe("BacktestStudioPanel generator runs", () => {
       ml_generator_model_id: "gen-btc-1d",
     }));
   });
+
+  it("defaults deploy-from-backtest exit mode to Pure TP/SL for RetailBot2 family and allows Dynamic override without PURE_TP_SL", async () => {
+    window.localStorage.setItem("token", "trader-session");
+    const profile = { id: 4, username: "trader01", email: null, role: "trader", must_change_password: false };
+    const familyStrategies = {
+      strategies: [
+        { id: "BB_REV", baseName: "BB_REV", isInverse: false, displayName: "BB_REV", category: "RetailBot2", validated: true, description: "BB", params: [], sharedParams: [] },
+        ...strategies.strategies,
+      ],
+      retailbot2_strategy_names: ["BB_REV", "BB_REV_INV"],
+    };
+    const familyHistory = {
+      runs: [
+        { ...history.runs[0], id: 42, strategy: "BB_REV" },
+        { ...history.runs[0], id: 43, strategy: "trend_ema_v1" },
+      ],
+    };
+    const bbDetails = { ...details, run: { ...details.run, id: 42, strategy: "BB_REV" } };
+    const trendDetails = { ...details, run: { ...details.run, id: 43, strategy: "trend_ema_v1" } };
+
+    const deployCalls: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      const json = (payload: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } }));
+      if (path === "/api/auth/me") return json(profile);
+      if (path === "/api/backtest/promotion-policy") return json({ policy: promotionPolicy });
+      if (path === "/api/backtest/promotion-audit?limit=5") return json({ events: [] });
+      if (path === "/api/backtest/strategies") return json(familyStrategies);
+      if (path === "/api/backtest/history?limit=100") return json(familyHistory);
+      if (path === "/api/backtest/runs/42") return json(bbDetails);
+      if (path === "/api/backtest/runs/43") return json(trendDetails);
+      if (path === "/api/master-data/symbols") return json({ symbols: ["BTCUSDT"] });
+      if (path === "/api/ml/generator-models") return json({ models: [] });
+      if (path.startsWith("/api/paper/") && (method === "POST" || method === "PUT")) {
+        const body = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
+        deployCalls.push(body);
+        return json({ status: "success", id: 101 });
+      }
+      return json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AuthGate><BacktestStudioPanel /></AuthGate>);
+
+    // Run 42 (BB_REV) defaults to Pure TP/SL
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy to Paper Trading" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Pure TP/SL" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByRole("button", { name: "Dynamic" })).toHaveAttribute("aria-pressed", "false");
+
+    // Override to Dynamic and submit -> no PURE_TP_SL in params
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dynamic" }));
+    expect(within(dialog).getByRole("button", { name: "Dynamic" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Deploy to Paper Trading" }));
+    await waitFor(() => expect(deployCalls).toHaveLength(1));
+    expect(deployCalls[0].strategy_name).toBe("BB_REV");
+    expect((deployCalls[0].params as Record<string, unknown> | undefined)?.PURE_TP_SL).toBeUndefined();
+
+    // Non-family run (trend_ema_v1) defaults to Dynamic
+    cleanup();
+    const nonFamilyHistory = { runs: [{ ...history.runs[0], id: 43, strategy: "trend_ema_v1" }] };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const path = String(input);
+      const json = (payload: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } }));
+      if (path === "/api/auth/me") return json(profile);
+      if (path === "/api/backtest/promotion-policy") return json({ policy: promotionPolicy });
+      if (path === "/api/backtest/promotion-audit?limit=5") return json({ events: [] });
+      if (path === "/api/backtest/strategies") return json(familyStrategies);
+      if (path === "/api/backtest/history?limit=100") return json(nonFamilyHistory);
+      if (path === "/api/backtest/runs/43") return json(trendDetails);
+      if (path === "/api/master-data/symbols") return json({ symbols: ["BTCUSDT"] });
+      if (path === "/api/ml/generator-models") return json({ models: [] });
+      return json({});
+    }));
+    render(<AuthGate><BacktestStudioPanel /></AuthGate>);
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy to Paper Trading" }));
+    const dialog2 = await screen.findByRole("dialog");
+    expect(within(dialog2).getByRole("button", { name: "Dynamic" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog2).getByRole("button", { name: "Pure TP/SL" })).toHaveAttribute("aria-pressed", "false");
+  });
 });

@@ -777,7 +777,10 @@ def list_strategies():
             "params": meta.get("params", []),
             "sharedParams": SHARED_EXECUTION_PARAMS,
         })
-    return {"strategies": results}
+    return {
+        "strategies": results,
+        "retailbot2_strategy_names": sorted(RETAILBOT2_STRATEGY_NAMES),
+    }
 
 
 def _run_backtest_once(strategy_fn, segment_df, run_params, initial_capital, risk_per_trade_pct):

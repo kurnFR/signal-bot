@@ -1110,4 +1110,63 @@ describe("Paper Trading Actions (PT-07 – PT-10) with RBAC", () => {
       { id: 21, body: { report_enabled: false } },
     ]);
   });
+
+  it("defaults exit mode to Pure TP/SL for RetailBot2-family strategies and Dynamic for others, while allowing Dynamic override", async () => {
+    const deployBodies: Array<Record<string, unknown>> = [];
+    const fixtures = structuredClone(baseFixture);
+    fixtures["/api/backtest/strategies"] = {
+      strategies: [{ id: "confluence_ensemble_v1" }, { id: "BB_REV" }, { id: "BB_REV_INV" }],
+      retailbot2_strategy_names: ["BB_REV", "BB_REV_INV"],
+    } as unknown as typeof fixtures["/api/backtest/strategies"];
+
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      const path = `${url.pathname}${url.search}`;
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.pathname === "/api/paper/deploy" && method === "POST") {
+        const body = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
+        deployBodies.push(body);
+        return Promise.resolve(json({
+          status: "success",
+          message: `Deployed ${body.strategy_name}`,
+          config: { id: 99, ...body, is_active: true, telegram_enabled: false, report_enabled: true },
+        }));
+      }
+      const payload = fixtures[path as keyof typeof fixtures];
+      return Promise.resolve(payload ? json(payload) : json({ detail: "Unexpected route" }, 404));
+    }));
+
+    render(<PaperTradingPanel />);
+    await screen.findByRole("heading", { name: "Strategy configurations" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Deploy Strategy/i }));
+    const dialog = await screen.findByRole("dialog");
+    const strategySelect = within(dialog).getByLabelText("Strategy");
+    await waitFor(() => expect(strategySelect).toHaveValue("confluence_ensemble_v1"));
+
+    // Non-family defaults to Dynamic
+    expect(within(dialog).getByRole("button", { name: "Dynamic" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByRole("button", { name: "Pure TP/SL" })).toHaveAttribute("aria-pressed", "false");
+
+    // Switching to RetailBot2 family defaults to Pure TP/SL
+    fireEvent.change(strategySelect, { target: { value: "BB_REV" } });
+    expect(within(dialog).getByRole("button", { name: "Pure TP/SL" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByRole("button", { name: "Dynamic" })).toHaveAttribute("aria-pressed", "false");
+
+    // Switching back to non-family defaults back to Dynamic
+    fireEvent.change(strategySelect, { target: { value: "confluence_ensemble_v1" } });
+    expect(within(dialog).getByRole("button", { name: "Dynamic" })).toHaveAttribute("aria-pressed", "true");
+
+    // Switching to RetailBot2 family and manually overriding to Dynamic sends no PURE_TP_SL
+    fireEvent.change(strategySelect, { target: { value: "BB_REV_INV" } });
+    expect(within(dialog).getByRole("button", { name: "Pure TP/SL" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dynamic" }));
+    expect(within(dialog).getByRole("button", { name: "Dynamic" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Deploy to Paper Trading" }));
+    await screen.findByText(/Deployed BB_REV_INV/);
+    expect(deployBodies).toHaveLength(1);
+    expect(deployBodies[0].strategy_name).toBe("BB_REV_INV");
+    expect(deployBodies[0].params).toBeUndefined();
+  });
 });

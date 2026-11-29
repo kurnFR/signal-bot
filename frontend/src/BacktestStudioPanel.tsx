@@ -102,6 +102,7 @@ interface BacktestStudioPanelProps {
 }
 export function BacktestStudioPanel({ initialStrategyId = null, onInitialStrategyApplied, paperReady = true, selectedEvidenceRunId, onSelectPaperEvidence }: BacktestStudioPanelProps = {}) {
   const [strategies, setStrategies] = useState<BacktestStrategy[]>([]);
+  const [retailBot2Strategies, setRetailBot2Strategies] = useState<string[]>([]);
   const [runs, setRuns] = useState<BacktestRunSummary[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [details, setDetails] = useState<BacktestRunDetails | null>(null);
@@ -276,6 +277,7 @@ export function BacktestStudioPanel({ initialStrategyId = null, onInitialStrateg
       : 1.0;
     setDeployCapital(initialCap);
     setDeployRisk(initialRisk);
+    setDeployExitMode(retailBot2Strategies.includes(run.strategy) ? "pure" : "dynamic");
     setDeployTelegram(false);
     setDeployError(null);
   };
@@ -380,6 +382,9 @@ export function BacktestStudioPanel({ initialStrategyId = null, onInitialStrateg
       .then(([strategyResult, historyResult]) => {
         if (controller.signal.aborted) return;
         setStrategies(Array.isArray(strategyResult.strategies) ? strategyResult.strategies : []);
+        setRetailBot2Strategies(
+          Array.isArray(strategyResult.retailbot2_strategy_names) ? strategyResult.retailbot2_strategy_names : [],
+        );
         const nextRuns = Array.isArray(historyResult.runs) ? historyResult.runs : [];
         setRuns(nextRuns);
         setSelectedId((current) => {

@@ -183,6 +183,7 @@ export function PaperTradingPanel({ initialStrategyId, onInitialStrategyApplied,
   const [deployMarket, setDeployMarket] = useState<"spot" | "futures">("spot");
   const [deployTimeframe, setDeployTimeframe] = useState<"15m" | "1h" | "4h" | "1d">("1d");
   const [catalog, setCatalog] = useState<string[]>([]);
+  const [retailBot2Strategies, setRetailBot2Strategies] = useState<string[]>([]);
   const [catalogError, setCatalogError] = useState(false);
   const [deployStrategy, setDeployStrategy] = useState("confluence_ensemble_v1");
   const [deployCapital, setDeployCapital] = useState(5000);
@@ -258,11 +259,17 @@ export function PaperTradingPanel({ initialStrategyId, onInitialStrategyApplied,
     const controller = new AbortController();
     setCatalog([]);
     setCatalogError(false);
-    fetchBacktestStrategies(controller.signal).then(({ strategies }) => {
+    fetchBacktestStrategies(controller.signal).then(({ strategies, retailbot2_strategy_names }) => {
       if (controller.signal.aborted) return;
       const ids = strategies.map((strategy) => strategy.id);
+      const family = Array.isArray(retailbot2_strategy_names) ? retailbot2_strategy_names : [];
       setCatalog(ids);
-      setDeployStrategy((selected) => ids.includes(selected) ? selected : ids[0] ?? "");
+      setRetailBot2Strategies(family);
+      const nextSelected = ids.includes(deployStrategy) ? deployStrategy : ids[0] ?? "";
+      setDeployStrategy(nextSelected);
+      if (!cloneSource) {
+        setDeployExitMode(family.includes(nextSelected) ? "pure" : "dynamic");
+      }
     }).catch(() => {
       if (!controller.signal.aborted) setCatalogError(true);
     });
@@ -1733,10 +1740,13 @@ export function PaperTradingPanel({ initialStrategyId, onInitialStrategyApplied,
                   value={deployStrategy}
                   disabled={deployBusy}
                   onChange={(e) => {
-                    setDeployStrategy(e.target.value);
+                    const nextStrategy = e.target.value;
+                    setDeployStrategy(nextStrategy);
                     if (cloneSource) {
                       setCloneFilter("");
                       setSelectedGeneratorModelId("");
+                    } else {
+                      setDeployExitMode(retailBot2Strategies.includes(nextStrategy) ? "pure" : "dynamic");
                     }
                   }}
                 >
