@@ -54,7 +54,10 @@ export interface BacktestRunDetails extends BacktestRunSummary {
   params: Record<string, unknown> | null;
 }
 export interface BacktestHistoryResponse { runs: BacktestRunSummary[] }
-export interface BacktestStrategiesResponse { strategies: BacktestStrategy[] }
+export interface BacktestStrategiesResponse {
+  strategies: BacktestStrategy[];
+  retailbot2_strategy_names?: string[];
+}
 export interface BacktestDetailsResponse { run: BacktestRunDetails; trades: BacktestTrade[] }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
