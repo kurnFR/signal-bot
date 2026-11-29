@@ -794,10 +794,10 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel theme="dark" onToggleTheme={() => undefined} username="admin01" role="admin" />);
 
     expect(
-      await screen.findByText(/Outbox enqueue is blocked: Production enqueue disabled \(RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1 required\)/i),
+      await screen.findByText(/Outbox enqueue is blocked: Production enqueue disabled \(PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1 required\)/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Blocked · Production enqueue disabled \(RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1 required\)/i),
+      screen.getByText(/Blocked · Production enqueue disabled \(PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1 required\)/i),
     ).toBeInTheDocument();
   });
 });

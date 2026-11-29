@@ -155,7 +155,7 @@ def test_telegram_flags_do_not_enable_held_back_services():
     processes = run_all.build_processes({
         "RETAILBOT2_ALLOW_TELEGRAM_DELIVERY": "1",
         "RETAILBOT2_ALLOW_DIRECT_TELEGRAM": "1",
-        "RETAILBOT2_OUTBOX_ENQUEUE_ENABLED": "1",
+        "OUTBOX_ENQUEUE_ENABLED": "1",
     })
     assert "paper_engine" not in processes
     assert "news_ai" not in processes

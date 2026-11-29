@@ -113,8 +113,8 @@ def get_outbox_enqueue_gate_status(
     config: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Return the two enqueue-gate env states and combined enqueue_blocked_reason."""
-    outbox_enqueue_enabled = os.getenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "").strip() == "1"
-    production_enqueue_enabled = os.getenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", "").strip() == "1"
+    outbox_enqueue_enabled = os.getenv("OUTBOX_ENQUEUE_ENABLED", "").strip() == "1"
+    production_enqueue_enabled = os.getenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", "").strip() == "1"
     resolved_db = (
         database.strip()
         if isinstance(database, str) and database.strip()
@@ -146,7 +146,7 @@ def is_outbox_enqueue_authorized(
     """Validate outbox enqueue authorization against actual connection identity and configuration."""
     if is_observation_only(config):
         return False
-    if os.getenv("RETAILBOT2_OUTBOX_ENQUEUE_ENABLED", "").strip() != "1":
+    if os.getenv("OUTBOX_ENQUEUE_ENABLED", "").strip() != "1":
         return False
     if config is None:
         logging.getLogger("retailbot2.auth").warning(
@@ -190,9 +190,9 @@ def is_outbox_enqueue_authorized(
         )
         return False
     if actual_db == "crypto_signals" or expected_db == "crypto_signals":
-        if os.getenv("RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED", "").strip() != "1":
+        if os.getenv("PRODUCTION_OUTBOX_ENQUEUE_ENABLED", "").strip() != "1":
             logging.getLogger("retailbot2.auth").warning(
-                "Production outbox enqueue rejected: RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1 is required for database 'crypto_signals'"
+                "Production outbox enqueue rejected: PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1 is required for database 'crypto_signals'"
             )
             return False
     return True

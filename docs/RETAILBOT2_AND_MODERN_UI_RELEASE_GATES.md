@@ -32,7 +32,7 @@ These are local/owner-reported results. GitHub Actions were not used and no CI p
 | Staging UI readback | **Not yet reverified on this baseline** | Save lifecycle settings, reload page, verify values remain correct |
 | Telegram external delivery | **Not authorized / not tested** | Separate explicit approval for a controlled test message |
 | Production shadow enqueue coupling | **Unresolved architectural blocker** | Entry/exit enqueue is strictly coupled to trade persistence (`save_trade` / `close_trade_and_update_stats`); shadow enqueue cannot run in production without authorized trade persistence |
-| Production enqueue authorization gate | **Hardened (WO71764)** | Requires BOTH `RETAILBOT2_OUTBOX_ENQUEUE_ENABLED=1` AND `RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1` for `crypto_signals`; fail-closed DB identity verification |
+| Production enqueue authorization gate | **Hardened (WO71764)** | Requires BOTH `OUTBOX_ENQUEUE_ENABLED=1` AND `PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1` for `crypto_signals`; fail-closed DB identity verification |
 | Production schema | **Observed in read-only preflight (2026-11-10)** | WO71688 reported migrations 025–027 and `rdt_telegram_outbox` present in `crypto_signals`; dated observation does not authorize worker activation |
 | Populated-schema migration rehearsal | **Not run** | Authorized, isolated, representative database snapshot; before/after integrity evidence |
 | Modern UI cutover | **Not authorized** | Current-candidate staging acceptance, accessibility review, rollback readiness, and explicit owner approval |
@@ -155,10 +155,10 @@ To prevent operational confusion during staging, deployment, and auditing, opera
 
 1. **Trade persistence authorization (`RETAILBOT2_ALLOW_TRADING=1`)**:
    Authorizes RetailBot2 to execute trades and persist trade records (`rdt_trades`, `rdt_trade_events`). When absent or set to any value other than `"1"`, or when `RETAILBOT2_OBSERVATION_ONLY=1`, trading and trade persistence are disabled.
-2. **Outbox enqueue authorization (`RETAILBOT2_OUTBOX_ENQUEUE_ENABLED=1` + dedicated database gates)**:
+2. **Outbox enqueue authorization (`OUTBOX_ENQUEUE_ENABLED=1` + dedicated database gates)**:
    Authorizes inserting notification events into `telegram_outbox`.
-   - For `signal_bot_test`: requires `RETAILBOT2_OUTBOX_ENQUEUE_ENABLED=1`.
-   - For `crypto_signals`: requires **both** `RETAILBOT2_OUTBOX_ENQUEUE_ENABLED=1` AND `RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1`. Missing, empty, or malformed values fail closed.
+   - For `signal_bot_test`: requires `OUTBOX_ENQUEUE_ENABLED=1`.
+   - For `crypto_signals`: requires **both** `OUTBOX_ENQUEUE_ENABLED=1` AND `PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1`. Missing, empty, or malformed values fail closed.
    - Always validates active connection identity via `SELECT DATABASE()` against the configured database.
    - Fails closed if in observation-only mode (`is_observation_only(config)`).
    - This gate authorizes event persistence ONLY; it never authorizes Telegram delivery, worker startup, or trading.
@@ -298,7 +298,7 @@ Shadow enqueue is guarded by a dedicated fail-closed authorization function `is_
 5. **Fail-Closed on Production:** Target database `'crypto_signals'` is **strictly prohibited** and immediately rejected.
 6. **Observation Mode Suppression:** Observation-only mode (`is_observation_only()`) suppresses shadow enqueue.
 7. **Independence from Trading:** Does **not** require `RETAILBOT2_ALLOW_TRADING=1`.
-8. **No Delivery or Production Authority:** Does **not** authorize production enqueue (`RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED=1`) or external Telegram transmission (`RETAILBOT2_ALLOW_TELEGRAM_DELIVERY=1`).
+8. **No Delivery or Production Authority:** Does **not** authorize production enqueue (`PRODUCTION_OUTBOX_ENQUEUE_ENABLED=1`) or external Telegram transmission (`RETAILBOT2_ALLOW_TELEGRAM_DELIVERY=1`).
 
 #### 4. Event Key Namespace and Idempotency
 
@@ -497,7 +497,7 @@ Stage G1 finalizes the RetailBot2 outbox dispatcher deployment candidate, establ
 | **G-08** | **Service Account & Filesystem Provisioning** | **OWNER_ACTION_REQUIRED** | Dedicated user `retailbot:retailbot`, `/opt/signal-bot`, `/opt/signal-bot/venv`, `/etc/retailbot2/outbox-worker.env` (0600) not yet created on host. Blocked pending Gate 6 host confirmation. | Operator must execute provisioning steps on confirmed host after explicit owner provisioning authorization. |
 | **G-09** | **Production Observation Credentials** | **PASS** | Dedicated SELECT-only account `'retailbot2_obs'@'127.0.0.1'` provisioned, rotated (WO71774), verified in 60s trial (WO71776). | None. Account active and tested. |
 | **G-10** | **Production Observation Startup** | **READY_FOR_OWNER_TRIAL** | Packaged service template explicitly specifies `--observation` (WO71786). Worker executes read-only SELECT queue inspection on S_lock without row locks or claiming. Systemd service ready to launch in observation mode only. | Explicit owner written authorization required to install and start the service in observation mode. Startup remains unauthorized. |
-| **G-11** | **Production Shadow Enqueue Authorization** | **NOT_AUTHORIZED** | `RETAILBOT2_PRODUCTION_ENQUEUE_ENABLED` remains `0` (fail-closed). Decoupled shadow notifications enter queue only on `signal_bot_test`. | Explicit owner written authorization required to enable. |
+| **G-11** | **Production Shadow Enqueue Authorization** | **NOT_AUTHORIZED** | `PRODUCTION_OUTBOX_ENQUEUE_ENABLED` remains `0` (fail-closed). Decoupled shadow notifications enter queue only on `signal_bot_test`. | Explicit owner written authorization required to enable. |
 | **G-12** | **Telegram Delivery Authorization** | **NOT_AUTHORIZED** | `RETAILBOT2_ALLOW_TELEGRAM_DELIVERY` remains `0` (fail-closed). Subprocess transport execution strictly blocked. | Explicit owner written authorization required to enable. |
 | **G-13** | **Monitoring and Incident Readiness** | **PASS** | 10-alert matrix defined; expired lease monitoring aligned to 90s lease; read-only health CLI `paper.outbox_health` verified. | None. |
 | **G-14** | **Backup and Rollback Readiness** | **PASS** | Logical mysqldump procedures, rapid stop sequence, and per-event forensic recovery procedures documented in runbook. | None. |
