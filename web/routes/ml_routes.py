@@ -10,10 +10,11 @@ import math
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Body, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Body, Depends, HTTPException, BackgroundTasks, Request
 from fastapi import Path as ApiPath
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from db.db import get_pool
 from ml.artifacts import (
     CURRENT_EVALUATION_PROTOCOL_VERSION,
     paper_eligibility_report,
@@ -25,6 +26,7 @@ from ml.generator_artifacts import list_generator_artifacts
 from backtest.strategies import STRATEGIES
 from paper.engine import set_paper_config, sync_and_evaluate_paper_trading
 from notifications.telegram_notifier import send_telegram_message
+from web.auth import log_audit, require_admin
 
 router = APIRouter(prefix="/api/ml", tags=["machine-learning"])
 logger = logging.getLogger("web.ml_routes")
@@ -40,8 +42,6 @@ VALID_ML_TIMEFRAMES = {
 }
 SUPPORTED_ML_MODELS = {"logistic_regression", "random_forest", "hist_gradient_boosting"}
 SUPPORTED_EXPERIMENT_MODELS = SUPPORTED_ML_MODELS | {"all", "tournament"}
-SUPPORTED_RL_AGENTS = {"dqn", "policy_gradient"}
-SUPPORTED_RL_REWARDS = {"pnl", "sharpe", "sortino"}
 
 
 class MLBaseRequest(BaseModel):
@@ -313,6 +313,82 @@ def get_experiment_details(experiment_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail="Failed to parse experiment data")
 
 
+def _active_paper_deployments_for_models(model_ids: List[str]) -> List[int]:
+    """Return active paper_configs IDs referencing any of the given model IDs."""
+    cleaned = [m.strip() for m in model_ids if isinstance(m, str) and m.strip()]
+    if not cleaned:
+        return []
+    placeholders = ", ".join(["%s"] * len(cleaned))
+    conn = get_pool().get_connection()
+    cur = None
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            f"""
+            SELECT id FROM paper_configs
+            WHERE is_active = 1
+              AND archived_at IS NULL
+              AND (ml_model_id IN ({placeholders}) OR ml_generator_model_id IN ({placeholders}))
+            ORDER BY id ASC
+            """,
+            tuple(cleaned + cleaned),
+        )
+        return [int(row[0]) for row in cur.fetchall()]
+    finally:
+        if cur is not None:
+            cur.close()
+        conn.close()
+
+
+@router.delete("/experiments/{experiment_id}")
+def delete_experiment(experiment_id: str, request: Request, admin: dict = Depends(require_admin)) -> Dict[str, Any]:
+    """Admin-only: delete a saved ML experiment JSON if no active deployment references its models."""
+    if not _EXPERIMENT_ID_RE.fullmatch(experiment_id) or ".." in experiment_id:
+        raise HTTPException(status_code=422, detail="Invalid experiment_id")
+    results_root = ML_RESULTS_DIR.resolve()
+    file_path = (results_root / f"{experiment_id}.json").resolve()
+    if file_path.parent != results_root:
+        raise HTTPException(status_code=422, detail="Invalid experiment_id path")
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail=f"Experiment '{experiment_id}' not found")
+
+    models_root = ML_MODELS_DIR.resolve()
+    linked_model_ids: List[str] = []
+    if models_root.is_dir():
+        for candidate in models_root.glob("*.json"):
+            try:
+                resolved = candidate.resolve(strict=True)
+                if resolved.parent != models_root or not resolved.is_file():
+                    continue
+                if candidate.name in {"retraining_registry.json", "retraining_state.json"} or candidate.name.startswith("."):
+                    continue
+                manifest = read_model_manifest_file(resolved)
+                if isinstance(manifest, dict) and manifest.get("experiment_id") == experiment_id:
+                    mid = manifest.get("model_id") or resolved.stem
+                    if isinstance(mid, str) and mid.strip():
+                        linked_model_ids.append(mid.strip())
+            except Exception:
+                continue
+
+    active_ids = _active_paper_deployments_for_models(linked_model_ids)
+    if active_ids:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Experiment '{experiment_id}' has model(s) referenced by active paper deployment(s): {active_ids}",
+        )
+
+    file_path.unlink()
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        "ML_EXPERIMENT_DELETE",
+        admin["username"],
+        admin["id"],
+        {"experiment_id": experiment_id},
+        client_ip,
+    )
+    return {"status": "deleted", "experiment_id": experiment_id}
+
+
 @router.get("/models")
 def list_saved_models() -> Dict[str, Any]:
     """List trained model artifacts eligible for paper trading."""
@@ -394,6 +470,43 @@ def get_saved_model(model_id: str) -> Dict[str, Any]:
         reasons.append("model weights (.joblib) are missing")
     data["eligibility"] = {"eligible": not reasons, "reasons": reasons}
     return {"model": _finite_response(data)}
+
+
+@router.delete("/models/{model_id}")
+def delete_saved_model(model_id: str, request: Request, admin: dict = Depends(require_admin)) -> Dict[str, Any]:
+    """Admin-only: delete a saved ML model manifest and weights if not referenced by an active deployment."""
+    if not _MODEL_ID_RE.match(model_id) or ".." in model_id:
+        raise HTTPException(status_code=422, detail="Invalid model_id")
+    models_root = ML_MODELS_DIR.resolve()
+    manifest_path = (models_root / f"{model_id}.json").resolve()
+    if manifest_path.parent != models_root:
+        raise HTTPException(status_code=409, detail="Model manifest must resolve inside ml_models/")
+    if not manifest_path.is_file():
+        raise HTTPException(status_code=404, detail=f"ML model manifest '{model_id}' not found in ml_models/")
+
+    active_ids = _active_paper_deployments_for_models([model_id])
+    if active_ids:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Model '{model_id}' is referenced by active paper deployment(s): {active_ids}",
+        )
+
+    joblib_file = (models_root / f"{model_id}.joblib").resolve()
+    deleted_weights = False
+    if joblib_file.parent == models_root and joblib_file.is_file():
+        joblib_file.unlink()
+        deleted_weights = True
+    manifest_path.unlink()
+
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        "ML_MODEL_DELETE",
+        admin["username"],
+        admin["id"],
+        {"model_id": model_id, "deleted_weights": deleted_weights},
+        client_ip,
+    )
+    return {"status": "deleted", "model_id": model_id, "deleted_weights": deleted_weights}
 
 
 @router.get("/generator-models")
@@ -639,20 +752,6 @@ def deploy_ml_model_to_paper(req: DeployMLToPaperRequest):
 # Continuous Online Retraining & Walk-Forward Inference (FreqAI/Qlib)
 # =====================================================================
 
-class MLWalkForwardRequest(MLStrategyRequest):
-    model_type: str = Field("hist_gradient_boosting", min_length=1, max_length=30)
-    n_folds: int = Field(4, ge=2, le=10)
-    expanding: bool = Field(False)
-
-    @field_validator("model_type")
-    @classmethod
-    def validate_model_type(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if normalized not in SUPPORTED_ML_MODELS:
-            raise ValueError("model_type is unsupported")
-        return normalized
-
-
 class RegisterRetrainRequest(MLStrategyRequest):
     model_type: str = Field("hist_gradient_boosting", min_length=1, max_length=30)
 
@@ -663,48 +762,6 @@ class RegisterRetrainRequest(MLStrategyRequest):
         if normalized not in SUPPORTED_EXPERIMENT_MODELS:
             raise ValueError("model_type is unsupported")
         return normalized
-
-
-
-
-@router.post("/walk-forward")
-def execute_ml_walk_forward(req: MLWalkForwardRequest):
-    """Run rolling/expanding walk-forward ML evaluation with concept drift tracking."""
-    from db.db import fetch_ohlcv_with_features_df
-    from ml.dataset import build_signal_dataset, SHARED_FEATURE_COLUMNS
-    from ml.walk_forward_engine import run_ml_walk_forward
-
-    df = fetch_ohlcv_with_features_df(req.symbol, req.market, req.timeframe, closed_only=True)
-    if len(df) < 100:
-        raise HTTPException(status_code=400, detail="Insufficient candles for ML walk-forward")
-
-    strat_fn = STRATEGIES.get(req.strategy_name)
-    if not strat_fn:
-        raise HTTPException(status_code=400, detail=f"Strategy '{req.strategy_name}' not found")
-
-    trades = strat_fn(df, {"symbol": req.symbol, "market": req.market, "timeframe": req.timeframe})
-    dataset = build_signal_dataset(df, trades)
-    if len(dataset) < 40:
-        raise HTTPException(status_code=400, detail=f"Strategy produced only {len(dataset)} signals, need >= 40 for walk-forward")
-
-    try:
-        result = run_ml_walk_forward(
-            dataset=dataset,
-            feature_columns=SHARED_FEATURE_COLUMNS,
-            model_type=req.model_type,
-            n_folds=req.n_folds,
-            expanding=req.expanding,
-        )
-        return {
-            "symbol": req.symbol,
-            "market": req.market,
-            "timeframe": req.timeframe,
-            "strategy": req.strategy_name,
-            **result,
-        }
-    except Exception as exc:
-        logger.exception("ML walk-forward execution failed")
-        raise HTTPException(status_code=500, detail="Walk-forward analysis failed; check server logs for diagnostics")
 
 
 @router.get("/retraining/status")
@@ -791,91 +848,3 @@ def trigger_single_model_retraining(
         "key": key,
         "message": f"Retraining queued for {key}.",
     }
-
-
-# =====================================================================
-# Reinforcement Learning Trading Environment & Agents (FinRL-style)
-# =====================================================================
-
-class RLTrainRequest(MLBaseRequest):
-    agent_type: str = Field("dqn", min_length=1, max_length=20)
-    episodes: int = Field(10, ge=1, le=50)
-    reward_type: str = Field("sharpe", min_length=1, max_length=20)
-
-    @field_validator("agent_type")
-    @classmethod
-    def validate_agent_type(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if normalized not in SUPPORTED_RL_AGENTS:
-            raise ValueError("agent_type is unsupported")
-        return normalized
-
-    @field_validator("reward_type")
-    @classmethod
-    def validate_reward_type(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if normalized not in SUPPORTED_RL_REWARDS:
-            raise ValueError("reward_type is unsupported")
-        return normalized
-
-
-@router.post("/rl/train")
-def train_rl_trading_agent(req: RLTrainRequest):
-    """Train a reinforcement learning agent with FinRL-style discrete action space."""
-    from ml.rl.runner import train_rl_model
-    try:
-        res = train_rl_model(
-            symbol=req.symbol,
-            market=req.market,
-            timeframe=req.timeframe,
-            agent_type=req.agent_type,
-            episodes=req.episodes,
-            reward_type=req.reward_type,
-        )
-        return res
-    except Exception as exc:
-        logger.exception("RL training failed")
-        raise HTTPException(status_code=500, detail="RL training failed; check server logs for diagnostics")
-
-
-@router.get("/rl/models")
-def list_rl_models():
-    """List trained RL models without following paths outside ml_models/rl."""
-    models_root = ML_MODELS_DIR.resolve()
-    requested_rl_dir = models_root / "rl"
-    try:
-        rl_dir = requested_rl_dir.resolve(strict=True)
-    except OSError:
-        return {"models": []}
-    if rl_dir != requested_rl_dir or not rl_dir.is_dir():
-        logger.warning("Skipping RL model listing because its artifact directory is not contained in ml_models/")
-        return {"models": []}
-
-    safe_audit_files = []
-    for candidate in rl_dir.glob("*.json"):
-        try:
-            resolved = candidate.resolve(strict=True)
-            if resolved.parent != rl_dir or not resolved.is_file():
-                logger.warning("Skipping RL model audit outside artifact directory: %s", candidate.name)
-                continue
-            safe_audit_files.append(resolved)
-        except (OSError, RuntimeError):
-            logger.warning("Skipping unresolved RL model audit file: %s", candidate.name)
-
-    models = []
-    for audit_file in sorted(safe_audit_files, key=lambda f: f.stat().st_mtime, reverse=True):
-        try:
-            data = json.loads(audit_file.read_text(encoding="utf-8"))
-            models.append({
-                "model_id": data.get("model_id"),
-                "symbol": data.get("symbol"),
-                "market": data.get("market"),
-                "timeframe": data.get("timeframe"),
-                "agent_type": data.get("agent_type"),
-                "episodes": data.get("episodes"),
-                "reward_type": data.get("reward_type"),
-                "out_of_sample_metrics": data.get("out_of_sample_metrics"),
-            })
-        except Exception:
-            continue
-    return {"models": models}

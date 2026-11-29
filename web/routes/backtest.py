@@ -3,9 +3,11 @@ import logging
 import hashlib
 import math
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
+
+from web.auth import log_audit, require_admin
 
 from db.db import (
     fetch_ohlcv_with_features_df, insert_backtest_run, insert_backtest_trades, get_pool,
@@ -1521,3 +1523,39 @@ def get_run_details(run_id: int):
         }
     finally:
         conn.close()
+
+
+@router.delete("/runs/{run_id}")
+def delete_backtest_run(run_id: int, request: Request, admin: dict = Depends(require_admin)):
+    """Admin-only: delete a saved backtest run and its trades."""
+    conn = get_pool().get_connection()
+    cur = None
+    try:
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT id, symbol, market, timeframe, strategy_name FROM backtest_runs WHERE id = %s", (run_id,))
+        run_row = cur.fetchone()
+        if not run_row:
+            raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
+        cur.execute("DELETE FROM backtest_trades WHERE run_id = %s", (run_id,))
+        cur.execute("DELETE FROM backtest_runs WHERE id = %s", (run_id,))
+        conn.commit()
+    finally:
+        if cur is not None:
+            cur.close()
+        conn.close()
+
+    client_ip = request.client.host if request.client else "unknown"
+    log_audit(
+        "BACKTEST_RUN_DELETE",
+        admin["username"],
+        admin["id"],
+        {
+            "run_id": run_id,
+            "symbol": run_row["symbol"],
+            "market": run_row["market"],
+            "timeframe": run_row["timeframe"],
+            "strategy_name": run_row["strategy_name"],
+        },
+        client_ip,
+    )
+    return {"status": "deleted", "run_id": run_id}

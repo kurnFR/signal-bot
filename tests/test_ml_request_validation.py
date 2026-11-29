@@ -4,8 +4,6 @@ import unittest
 from pydantic import ValidationError
 
 from web.routes.ml_routes import (
-    MLWalkForwardRequest,
-    RLTrainRequest,
     RegisterRetrainRequest,
     RunExperimentRequest,
     RunGeneratorExperimentRequest,
@@ -15,9 +13,7 @@ from web.routes.ml_routes import (
 class TestMLRequestValidation(unittest.TestCase):
     def test_valid_defaults_remain_accepted(self):
         self.assertEqual(RunExperimentRequest().symbol, "BTCUSDT")
-        self.assertEqual(MLWalkForwardRequest().market, "spot")
         self.assertEqual(RegisterRetrainRequest().timeframe, "1h")
-        self.assertEqual(RLTrainRequest().agent_type, "dqn")
 
 
     def test_common_market_fields_are_normalized(self):
@@ -45,16 +41,6 @@ class TestMLRequestValidation(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(ValidationError):
                 RunExperimentRequest(**payload)
 
-    def test_walk_forward_request_rejects_unsupported_options(self):
-        for payload in (
-            {"market": "margin"},
-            {"timeframe": "2d"},
-            {"strategy_name": "not_registered"},
-            {"model_type": "unsupported_model"},
-        ):
-            with self.subTest(payload=payload), self.assertRaises(ValidationError):
-                MLWalkForwardRequest(**payload)
-
     def test_retraining_registration_rejects_invalid_configuration(self):
         for payload in (
             {"symbol": "BTC/USDT"},
@@ -65,18 +51,6 @@ class TestMLRequestValidation(unittest.TestCase):
         ):
             with self.subTest(payload=payload), self.assertRaises(ValidationError):
                 RegisterRetrainRequest(**payload)
-
-    def test_rl_request_rejects_unsupported_agent_and_reward(self):
-        for payload in (
-            {"symbol": "BTC-USDT"},
-            {"market": "margin"},
-            {"timeframe": "2d"},
-            {"agent_type": "unsupported_agent"},
-            {"reward_type": "r_multiple"},
-            {"episodes": 51},
-        ):
-            with self.subTest(payload=payload), self.assertRaises(ValidationError):
-                RLTrainRequest(**payload)
 
 
     def test_generator_experiment_request_defaults_and_normalizes_market_fields(self):
