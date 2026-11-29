@@ -457,11 +457,12 @@ def build_exit_alert_payload(
 class OutboxStore:
     """MariaDB-backed outbox store with advisory lock ownership and claim-token fencing."""
 
-    def __init__(self, config: Any, logger: logging.Logger):
+    def __init__(self, config: Any, logger: logging.Logger, *, init_pool: bool = True):
         self.config = config
         self.logger = logger
         self.pool: Optional[pooling.MySQLConnectionPool] = None
-        self._init_pool()
+        if init_pool:
+            self._init_pool()
 
     def _init_pool(self):
         try:

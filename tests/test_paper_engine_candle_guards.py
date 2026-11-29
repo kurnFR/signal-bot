@@ -352,13 +352,21 @@ class TestSameCandleReEntryGuard(unittest.TestCase):
             "requested_entry_price": 100.0, "stop_loss": 95.0, "take_profit": 110.0,
             "atr_at_signal": 5.0, "ml_probability": 0.82, "ml_model_id": "model-7",
         }
-        with patch("notifications.telegram_notifier.send_signal_alert") as send_alert:
+        with patch("notifications.telegram_notifier.format_signal_alert_message", return_value="formatted-alert") as fmt_alert, \
+             patch("notifications.telegram_notifier.send_signal_alert") as send_alert, \
+             patch("paper.engine._enqueue_paper_telegram_alert", return_value=True) as enqueue_alert:
             pe._send_paper_entry_alert(order, ml_threshold=0.75)
-        send_alert.assert_called_once_with(
+        send_alert.assert_not_called()
+        fmt_alert.assert_called_once_with(
             symbol="BTCUSDT", market="spot", timeframe="1h", strategy_name="trend_ema_v1",
             direction="LONG", entry_price=100.0, stop_loss=95.0, take_profit=110.0,
             initial_risk=5.0, atr=5.0, ml_probability=0.82, ml_threshold=0.75,
             ml_model_id="model-7", ml_generator_model_id=None, exit_mode="Dynamic",
+        )
+        enqueue_alert.assert_called_once_with(
+            event_key="paper-entry:17",
+            text="formatted-alert",
+            trade_id=17,
         )
 
     def test_entry_is_not_backfilled_when_open_candle_is_not_the_next_interval(self):

@@ -5,7 +5,7 @@
     "deploy/systemd/retailbot2-outbox-worker.service": "dbd58f1488d16f0704bbcb9be97525319b9cf7e84bc4c65e6940a2f21f8fb67b",
     "deploy/env/outbox-worker.env.example": "407228c6de974c42bee98a73969de046482bb335c860951b040b66d90248ec57",
     "deploy/requirements-worker.txt": "597580c344905b902d0d7ca7f9e17041561e655ec97029288f2d516370f844fa",
-    "paper/outbox_store.py": "37da1de70b01d203d82514e8ce46771b6bbf8256eaa2bb5d063ed7bccb522a2d",
+    "paper/outbox_store.py": "178725bbad0e7f4fec3c3bbf0ce16f0bb4606d9e6f7482537f721445f4caa755",
     "paper/outbox_worker.py": "313587bc8be25704ea52a416c33557df0636a43beb61347046da81e7ea100c45",
     "paper/outbox_transport.py": "84630db3c4666bc3d24df0757e15d42014768ec9d03f856d8c0ca3619d22b8f0",
     "paper/outbox_health.py": "cf960ca054ec08461933a737b6b2a672e3e679f0933d55e1a3126183fdcfcc0a",
