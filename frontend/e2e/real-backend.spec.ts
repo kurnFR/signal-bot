@@ -254,3 +254,41 @@ test("sort and search the shared dataset coverage table", async ({ page }) => {
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("ETHUSDT");
 });
+
+test("outbox enqueue gate banner and Deploy dialog Dynamic helper text", async ({ page }) => {
+  await signIn(page, "settings");
+  const telegram = page.getByRole("region", { name: "Telegram status and test" });
+  await expect(telegram).toContainText("Outbox enqueue");
+  const statusRes = await page.request.get("/api/telegram/status", {
+    headers: {
+      Authorization: `Bearer ${await page.evaluate(() => window.localStorage.getItem("token") ?? "")}`,
+    },
+  });
+  expect(statusRes.ok()).toBe(true);
+  const statusJson = await statusRes.json();
+  if (statusJson.enqueue_blocked_reason) {
+    await expect(telegram.getByRole("alert").filter({ hasText: "Outbox enqueue is blocked" })).toContainText(
+      "OUTBOX_ENQUEUE_ENABLED=1 required",
+    );
+    await expect(telegram).toContainText("Blocked · Outbox enqueue disabled (OUTBOX_ENQUEUE_ENABLED=1 required)");
+  } else {
+    await expect(telegram).toContainText("Enabled");
+  }
+
+  await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("button", { name: "Paper Trading", exact: true }).click();
+  await completePaperReadiness(page);
+  await page.getByRole("button", { name: "Return to selected evidence" }).click();
+  await page.getByRole("button", { name: "Deploy to Paper Trading" }).click();
+  const deploy = page.getByRole("dialog", { name: "Deploy Tested Strategy to Paper Trading" });
+  await expect(deploy.getByRole("button", { name: "Dynamic", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(deploy).toContainText(
+    "New trades use the strategy’s dynamic exits: TP/SL with a max-hold timeout (trailing only if enabled in parameters).",
+  );
+  await deploy.getByRole("button", { name: "Pure TP/SL", exact: true }).click();
+  await expect(deploy.getByRole("button", { name: "Pure TP/SL", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(deploy).toContainText(
+    "New trades exit only on TP/SL — no trailing stop, no timeout. Open positions keep their original mode.",
+  );
+  await deploy.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(deploy).toBeHidden();
+});
