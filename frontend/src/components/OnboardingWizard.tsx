@@ -9,6 +9,9 @@ interface OnboardingWizardProps {
   mustChangePassword?: boolean;
 }
 
+// Must be a registered paper strategy (see /api/paper strategies); an unknown name is rejected with 400.
+const QUICK_START_STRATEGY = "volatility_breakout_v1";
+
 export function OnboardingWizard({
   isOpen,
   onClose,
@@ -27,6 +30,7 @@ export function OnboardingWizard({
 
   const [strategyDeployed, setStrategyDeployed] = useState(false);
   const [deployBusy, setDeployBusy] = useState(false);
+  const [deployError, setDeployError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -38,7 +42,7 @@ export function OnboardingWizard({
     try {
       await apiRequest("/api/auth/change-password", {
         method: "POST",
-        body: JSON.stringify({ old_password: "admin", new_password: newPassword }),
+        json: { old_password: "admin", new_password: newPassword },
       });
       setPasswordStatus("Password changed successfully!");
       setCurrentStep(2);
@@ -54,16 +58,16 @@ export function OnboardingWizard({
       if (telegramToken && telegramChatId) {
         await apiRequest("/api/telegram/config", {
           method: "PUT",
-          body: JSON.stringify({
+          json: {
             bot_token: telegramToken,
             chat_id: telegramChatId,
             delivery_authorized: true,
-          }),
+          },
         });
       }
       const res = await apiRequest<{ success: boolean; bot?: string }>("/api/telegram/test", {
         method: "POST",
-        body: JSON.stringify({ custom_message: "Test message from Onboarding Wizard" }),
+        json: { custom_message: "Test message from Onboarding Wizard" },
       });
       setTelegramTestResult(res.success ? "Test message delivered successfully!" : "Telegram test sent.");
     } catch (err: any) {
@@ -73,23 +77,25 @@ export function OnboardingWizard({
     }
   };
 
-  const handleDeployQuickStrategy = async () => {
+  const handleDeployQuickStrategy = async (): Promise<boolean> => {
     setDeployBusy(true);
+    setDeployError(null);
     try {
       await apiRequest("/api/paper/deploy", {
         method: "POST",
-        body: JSON.stringify({
+        json: {
           symbol: "BTCUSDT",
           market: "futures",
           timeframe: "1h",
-          strategy_name: "volume_breakout_v1",
-          initial_capital: 10000,
-          leverage: 1,
-        }),
+          strategy_name: QUICK_START_STRATEGY,
+          allocated_capital: 10000,
+        },
       });
       setStrategyDeployed(true);
+      return true;
     } catch (err: any) {
-      // Deployment error
+      setDeployError(err?.message || "Could not deploy the starter strategy.");
+      return false;
     } finally {
       setDeployBusy(false);
     }
@@ -342,7 +348,7 @@ export function OnboardingWizard({
               <strong style={{ fontSize: "15px" }}>4. Deploy First Paper Strategy</strong>
             </div>
             <p style={{ fontSize: "13px", color: "var(--color-muted)", marginBottom: "16px" }}>
-              Deploy BTCUSDT 1h Volume Breakout to start simulated paper trading in your workstation.
+              Deploy BTCUSDT 1h Volatility Breakout to start simulated paper trading in your workstation.
             </p>
 
             <div
@@ -355,12 +361,18 @@ export function OnboardingWizard({
               }}
             >
               <div style={{ fontWeight: 600, fontSize: "14px", marginBottom: "4px" }}>
-                Volume Breakout v1 (BTCUSDT Futures 1h)
+                Volatility Breakout v1 (BTCUSDT Futures 1h)
               </div>
               <p style={{ fontSize: "12px", color: "var(--color-muted)", margin: 0 }}>
-                High-volume momentum breakouts with dynamic ATR volatility trailing stops.
+                A built-in breakout strategy, deployed to paper trading with default risk settings.
               </p>
             </div>
+
+            {deployError && (
+              <p role="alert" style={{ color: "#ef4444", fontSize: "12px", fontWeight: 600 }}>
+                {deployError}
+              </p>
+            )}
 
             {strategyDeployed && (
               <p style={{ color: "#10b981", fontSize: "12px", fontWeight: 600 }}>
@@ -373,14 +385,14 @@ export function OnboardingWizard({
                 type="button"
                 className="button button-primary"
                 onClick={async () => {
-                  if (!strategyDeployed) {
-                    await handleDeployQuickStrategy();
+                  if (!strategyDeployed && !(await handleDeployQuickStrategy())) {
+                    return; // stay on this step so the error stays visible and can be retried
                   }
                   onComplete();
                 }}
                 disabled={deployBusy}
               >
-                {deployBusy ? "Deploying…" : strategyDeployed ? "Finish & Go to Desk" : "Deploy & Finish"}
+                {deployBusy ? "Deploying…" : strategyDeployed ? "Finish & Go to Desk" : deployError ? "Retry deploy" : "Deploy & Finish"}
               </button>
             </div>
           </div>
