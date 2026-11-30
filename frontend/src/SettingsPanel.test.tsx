@@ -75,6 +75,42 @@ describe("SettingsPanel", () => {
     expect(testCall?.body).toEqual({});
   });
 
+  it("saves Telegram credentials as JSON (regression: a text/plain body made FastAPI answer 422)", async () => {
+    window.localStorage.setItem("token", "admin-session");
+    const puts: Array<{ contentType: string | null; body: unknown }> = [];
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), "http://localhost").pathname;
+      const method = init?.method ?? "GET";
+      const json = (payload: unknown, status = 200) =>
+        Promise.resolve(new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } }));
+      if (path === "/api/telegram/config" && method === "PUT") {
+        const headers = new Headers(init?.headers as HeadersInit);
+        puts.push({ contentType: headers.get("content-type"), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        // FastAPI only parses a JSON body when the request says so.
+        if (headers.get("content-type") !== "application/json") {
+          return json({ detail: "Input should be a valid dictionary or object to extract fields from" }, 422);
+        }
+        return json({ status: "ok" });
+      }
+      if (path === "/api/settings/status") return json({ database: { status: "ok", tables: {} }, heartbeats: [], binance: {}, system: {} });
+      if (path === "/api/telegram/status") return json({ configured: true, deliveryAuthorized: false, delivery_authorized: false, chatId: "-100123456789", hasToken: true });
+      if (path.startsWith("/api/auth/audit-logs")) return json({ items: [] });
+      if (path === "/api/settings/services") return json({ services: [] });
+      if (path === "/api/users") return json({ users: [] });
+      throw new Error("Unexpected endpoint: " + method + " " + path);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SettingsPanel theme="dark" onToggleTheme={() => undefined} username="admin01" role="admin" />);
+
+    fireEvent.change(await screen.findByPlaceholderText("e.g. 1487656060"), { target: { value: " 1487656060 " } });
+    fireEvent.click(screen.getByLabelText("Authorize Telegram message delivery"));
+    fireEvent.click(screen.getByRole("button", { name: "Save to Database" }));
+
+    expect(await screen.findByText("Telegram credentials saved to encrypted database storage.")).toBeInTheDocument();
+    expect(screen.queryByText(/valid dictionary or object/)).not.toBeInTheDocument();
+    expect(puts).toEqual([{ contentType: "application/json", body: { chat_id: "1487656060", delivery_authorized: true } }]);
+  });
+
   it("does not fetch Telegram status or expose user management to non-admin roles", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

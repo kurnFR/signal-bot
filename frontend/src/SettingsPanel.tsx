@@ -299,11 +299,11 @@ export function SettingsPanel({ theme, onToggleTheme, username, role, license }:
     try {
       await apiRequest("/api/telegram/config", {
         method: "PUT",
-        body: JSON.stringify({
+        json: {
           bot_token: editTelegramToken ? editTelegramToken.trim() : undefined,
           chat_id: editTelegramChatId ? editTelegramChatId.trim() : undefined,
           delivery_authorized: editTelegramDelivery,
-        }),
+        },
       });
       setSaveTelegramSuccess("Telegram credentials saved to encrypted database storage.");
       setEditTelegramToken("");
