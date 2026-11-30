@@ -22,10 +22,9 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from dotenv import load_dotenv
 
-from notifications.telegram_notifier import is_telegram_delivery_authorized
-
 load_dotenv()
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from notifications.telegram_notifier import is_telegram_delivery_authorized
 from Screen import momentum
 from db.db import get_pool, update_screener_heartbeat
 
