@@ -148,8 +148,37 @@ class RunGeneratorExperimentRequest(MLBaseRequest):
 
 
 
-_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
-_EXPERIMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
+_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\Z")
+_EXPERIMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\Z")
+_RESERVED_MODEL_STORE_STEMS = frozenset({"retraining_registry", "retraining_state"})
+
+
+def _resolve_store_json_path(
+    base_dir: Path,
+    item_id: str,
+    pattern: re.Pattern[str],
+    id_label: str,
+    *,
+    escape_status: int,
+    escape_detail: str,
+    missing_detail: str,
+    reserved_stems: frozenset[str] = frozenset(),
+) -> Path:
+    """Validate an artifact identifier and resolve its JSON path without following symlinks."""
+    if not pattern.fullmatch(item_id) or ".." in item_id:
+        raise HTTPException(status_code=422, detail=f"Invalid {id_label}")
+    if item_id in reserved_stems:
+        raise HTTPException(status_code=404, detail=missing_detail)
+    root = base_dir.resolve()
+    raw_path = root / f"{item_id}.json"
+    if raw_path.is_symlink():
+        raise HTTPException(status_code=escape_status, detail=escape_detail)
+    resolved = raw_path.resolve()
+    if resolved.parent != root:
+        raise HTTPException(status_code=escape_status, detail=escape_detail)
+    if not resolved.is_file():
+        raise HTTPException(status_code=404, detail=missing_detail)
+    return resolved
 
 
 def _finite_response(value):
@@ -343,14 +372,15 @@ def _active_paper_deployments_for_models(model_ids: List[str]) -> List[int]:
 @router.delete("/experiments/{experiment_id}")
 def delete_experiment(experiment_id: str, request: Request, admin: dict = Depends(require_admin)) -> Dict[str, Any]:
     """Admin-only: delete a saved ML experiment JSON if no active deployment references its models."""
-    if not _EXPERIMENT_ID_RE.fullmatch(experiment_id) or ".." in experiment_id:
-        raise HTTPException(status_code=422, detail="Invalid experiment_id")
-    results_root = ML_RESULTS_DIR.resolve()
-    file_path = (results_root / f"{experiment_id}.json").resolve()
-    if file_path.parent != results_root:
-        raise HTTPException(status_code=422, detail="Invalid experiment_id path")
-    if not file_path.is_file():
-        raise HTTPException(status_code=404, detail=f"Experiment '{experiment_id}' not found")
+    file_path = _resolve_store_json_path(
+        ML_RESULTS_DIR,
+        experiment_id,
+        _EXPERIMENT_ID_RE,
+        "experiment_id",
+        escape_status=422,
+        escape_detail="Invalid experiment_id path",
+        missing_detail=f"Experiment '{experiment_id}' not found",
+    )
 
     models_root = ML_MODELS_DIR.resolve()
     linked_model_ids: List[str] = []
@@ -369,6 +399,20 @@ def delete_experiment(experiment_id: str, request: Request, admin: dict = Depend
                         linked_model_ids.append(mid.strip())
             except Exception:
                 continue
+
+    try:
+        exp_payload = json.loads(file_path.read_text(encoding="utf-8"))
+        if isinstance(exp_payload, dict):
+            for candidate_mid in (
+                exp_payload.get("model_id"),
+                (exp_payload.get("winner") or {}).get("model_id")
+                if isinstance(exp_payload.get("winner"), dict) else None,
+            ):
+                if isinstance(candidate_mid, str) and candidate_mid.strip():
+                    linked_model_ids.append(candidate_mid.strip())
+    except Exception:
+        pass
+    linked_model_ids = list(dict.fromkeys(linked_model_ids))
 
     active_ids = _active_paper_deployments_for_models(linked_model_ids)
     if active_ids:
@@ -475,14 +519,23 @@ def get_saved_model(model_id: str) -> Dict[str, Any]:
 @router.delete("/models/{model_id}")
 def delete_saved_model(model_id: str, request: Request, admin: dict = Depends(require_admin)) -> Dict[str, Any]:
     """Admin-only: delete a saved ML model manifest and weights if not referenced by an active deployment."""
-    if not _MODEL_ID_RE.match(model_id) or ".." in model_id:
-        raise HTTPException(status_code=422, detail="Invalid model_id")
+    manifest_path = _resolve_store_json_path(
+        ML_MODELS_DIR,
+        model_id,
+        _MODEL_ID_RE,
+        "model_id",
+        escape_status=409,
+        escape_detail="Model manifest must resolve inside ml_models/",
+        missing_detail=f"ML model manifest '{model_id}' not found in ml_models/",
+        reserved_stems=_RESERVED_MODEL_STORE_STEMS,
+    )
     models_root = ML_MODELS_DIR.resolve()
-    manifest_path = (models_root / f"{model_id}.json").resolve()
-    if manifest_path.parent != models_root:
-        raise HTTPException(status_code=409, detail="Model manifest must resolve inside ml_models/")
-    if not manifest_path.is_file():
-        raise HTTPException(status_code=404, detail=f"ML model manifest '{model_id}' not found in ml_models/")
+    raw_joblib = models_root / f"{model_id}.joblib"
+    if raw_joblib.is_symlink():
+        raise HTTPException(status_code=409, detail="Model weights must resolve inside ml_models/")
+    joblib_file = raw_joblib.resolve()
+    if joblib_file.parent != models_root:
+        raise HTTPException(status_code=409, detail="Model weights must resolve inside ml_models/")
 
     active_ids = _active_paper_deployments_for_models([model_id])
     if active_ids:
@@ -491,9 +544,8 @@ def delete_saved_model(model_id: str, request: Request, admin: dict = Depends(re
             detail=f"Model '{model_id}' is referenced by active paper deployment(s): {active_ids}",
         )
 
-    joblib_file = (models_root / f"{model_id}.joblib").resolve()
     deleted_weights = False
-    if joblib_file.parent == models_root and joblib_file.is_file():
+    if joblib_file.is_file():
         joblib_file.unlink()
         deleted_weights = True
     manifest_path.unlink()
