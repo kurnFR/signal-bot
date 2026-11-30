@@ -307,6 +307,17 @@ def test_ml_delete_active_deployment_guard_and_audit_against_mariadb(tmp_path):
             )
             conn.commit()
 
+            # WO-14: paused (unarchived) deployments still block deletion.
+            assert client.delete(f"/api/ml/models/{filter_model_id}").status_code == 409
+            assert client.delete(f"/api/ml/models/{gen_model_id}").status_code == 409
+            assert client.delete(f"/api/ml/experiments/{exp_id}").status_code == 409
+
+            cur.execute(
+                "UPDATE paper_configs SET archived_at = UTC_TIMESTAMP() WHERE id IN (%s, %s)",
+                tuple(created_ids),
+            )
+            conn.commit()
+
             assert client.delete(f"/api/ml/models/{filter_model_id}").status_code == 200
             assert client.delete(f"/api/ml/models/{gen_model_id}").status_code == 200
             assert client.delete(f"/api/ml/experiments/{exp_id}").status_code == 200

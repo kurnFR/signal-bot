@@ -344,7 +344,7 @@ def get_experiment_details(experiment_id: str) -> Dict[str, Any]:
 
 
 def _active_paper_deployments_for_models(model_ids: List[str]) -> List[int]:
-    """Return active paper_configs IDs referencing any of the given model IDs."""
+    """Return unarchived paper_configs IDs (active or paused) referencing any of the given model IDs."""
     cleaned = [m.strip() for m in model_ids if isinstance(m, str) and m.strip()]
     if not cleaned:
         return []
@@ -356,8 +356,7 @@ def _active_paper_deployments_for_models(model_ids: List[str]) -> List[int]:
         cur.execute(
             f"""
             SELECT id FROM paper_configs
-            WHERE is_active = 1
-              AND archived_at IS NULL
+            WHERE archived_at IS NULL
               AND (ml_model_id IN ({placeholders}) OR ml_generator_model_id IN ({placeholders}))
             ORDER BY id ASC
             """,
@@ -419,7 +418,7 @@ def delete_experiment(experiment_id: str, request: Request, admin: dict = Depend
     if active_ids:
         raise HTTPException(
             status_code=409,
-            detail=f"Experiment '{experiment_id}' has model(s) referenced by active paper deployment(s): {active_ids}",
+            detail=f"Experiment '{experiment_id}' has model(s) in use by deployment(s): {active_ids} (archive them first)",
         )
 
     file_path.unlink()
@@ -542,7 +541,7 @@ def delete_saved_model(model_id: str, request: Request, admin: dict = Depends(re
     if active_ids:
         raise HTTPException(
             status_code=409,
-            detail=f"Model '{model_id}' is referenced by active paper deployment(s): {active_ids}",
+            detail=f"Model '{model_id}' is in use by deployment(s): {active_ids} (archive them first)",
         )
 
     deleted_weights = False

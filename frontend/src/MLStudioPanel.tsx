@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, AlertTriangle, BrainCircuit, CheckCircle, Plus, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { Activity, AlertTriangle, BrainCircuit, CheckCircle, Plus, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react";
 import { useAuth } from "./AuthGate";
 import { ApiError } from "./lib/api";
 import { trapFocus } from "./lib/dialog";
 import { MLGeneratorTrainingPanel } from "./MLGeneratorTrainingPanel";
 import { RetrainingSection } from "./components/RetrainingSection";
 import {
+  deleteMLExperiment,
+  deleteMLModel,
   deployMLModelToPaper,
   fetchMLExperimentDetails,
   fetchMLExperiments,
@@ -46,7 +48,9 @@ interface MLStudioPanelProps {
 
 export function MLStudioPanel({ paperReady = true, selectedEvidenceModelId, onSelectPaperEvidence }: MLStudioPanelProps = {}) {
   const auth = useAuth();
-  const canTrade = ["admin", "trader"].includes((auth?.user.role ?? "").toLowerCase());
+  const roleLower = (auth?.user.role ?? "").toLowerCase();
+  const canTrade = ["admin", "trader"].includes(roleLower);
+  const isAdmin = roleLower === "admin";
 
   const [experiments, setExperiments] = useState<MLExperimentSummary[]>([]);
   const [models, setModels] = useState<MLModelManifest[]>([]);
@@ -87,6 +91,13 @@ export function MLStudioPanel({ paperReady = true, selectedEvidenceModelId, onSe
   const [deployTelegram, setDeployTelegram] = useState(false);
   const deployDialogRef = useRef<HTMLDialogElement | null>(null);
   const deployTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // WO-14: Admin-only delete confirmation modal state
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: "model" | "experiment"; id: string } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -138,6 +149,18 @@ export function MLStudioPanel({ paperReady = true, selectedEvidenceModelId, onSe
     }
   }, [deployModel]);
 
+  // Modal lifecycle: delete confirmation
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (deleteTarget && dialog && !dialog.open) {
+      if (typeof dialog.showModal === "function") {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute("open", "");
+      }
+    }
+  }, [deleteTarget]);
+
   const openTournamentModal = () => {
     setTournamentError(null);
     setTournamentOpen(true);
@@ -177,6 +200,52 @@ export function MLStudioPanel({ paperReady = true, selectedEvidenceModelId, onSe
     setDeployModel(null);
     setDeployError(null);
     deployTriggerRef.current?.focus();
+  };
+
+  const closeDeleteModal = () => {
+    const dialog = deleteDialogRef.current;
+    if (dialog?.open) {
+      if (typeof dialog.close === "function") {
+        dialog.close();
+      } else {
+        dialog.removeAttribute("open");
+      }
+    }
+    setDeleteTarget(null);
+    setDeleteError(null);
+    deleteTriggerRef.current?.focus();
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!isAdmin || !deleteTarget || deleteBusy) return;
+    setDeleteError(null);
+    setActionError(null);
+    setActionSuccess(null);
+    setActionWarning(null);
+    setDeleteBusy(true);
+    try {
+      if (deleteTarget.kind === "model") {
+        await deleteMLModel(deleteTarget.id);
+        setActionSuccess(`Deleted model '${deleteTarget.id}'.`);
+      } else {
+        await deleteMLExperiment(deleteTarget.id);
+        if (selectedId === deleteTarget.id) {
+          setSelectedId(null);
+          setDetails(null);
+        }
+        setActionSuccess(`Deleted experiment '${deleteTarget.id}'.`);
+      }
+      closeDeleteModal();
+      setAttempt((n) => n + 1);
+    } catch (cause) {
+      setDeleteError(
+        cause instanceof MLStudioActionError
+          ? cause.message
+          : `Failed to delete ${deleteTarget.kind}.`,
+      );
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   // ML-03: Execute tournament handler
@@ -403,6 +472,7 @@ export function MLStudioPanel({ paperReady = true, selectedEvidenceModelId, onSe
                   <th scope="col">ML win rate</th>
                   <th scope="col">Trades</th>
                   <th scope="col">Dataset rows</th>
+                  {isAdmin && <th scope="col">Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -423,6 +493,22 @@ export function MLStudioPanel({ paperReady = true, selectedEvidenceModelId, onSe
                     <td>{percent(item.ml_test_win_rate)}</td>
                     <td>{num(item.ml_test_trades)}</td>
                     <td>{num(item.dataset_rows)}</td>
+                    {isAdmin && (
+                      <td>
+                        <button
+                          type="button"
+                          className="button button-danger-subtle button-small"
+                          aria-label={`Delete experiment ${item.experiment_id}`}
+                          onClick={(e) => {
+                            deleteTriggerRef.current = e.currentTarget;
+                            setDeleteError(null);
+                            setDeleteTarget({ kind: "experiment", id: item.experiment_id });
+                          }}
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -487,27 +573,43 @@ export function MLStudioPanel({ paperReady = true, selectedEvidenceModelId, onSe
                         ) : null}
                       </td>
                       <td>
-                        {canTrade && isEligible && onSelectPaperEvidence && (
-                          <button type="button" className="button button-secondary button-small" onClick={() => onSelectPaperEvidence(model.model_id)}>
-                            {selectedEvidenceModelId === model.model_id ? "Open paper readiness" : "Use model for paper readiness"}
-                          </button>
-                        )}
-                        {canTrade ? (
-                          <button
-                            type="button"
-                            className="button button-secondary button-small"
-                            disabled={!isEligible || !paperReady || (Boolean(onSelectPaperEvidence) && model.model_id !== selectedEvidenceModelId)}
-                            title={isEligible ? "Deploy this ML model as a signal filter in Live Paper Trading" : "Model does not meet paper deployment criteria"}
-                            onClick={(e) => {
-                              deployTriggerRef.current = e.currentTarget;
-                              openDeployModal(model);
-                            }}
-                          >
-                            Deploy to paper
-                          </button>
-                        ) : (
-                          <span className="text-muted text-sm">View only</span>
-                        )}
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                          {canTrade && isEligible && onSelectPaperEvidence && (
+                            <button type="button" className="button button-secondary button-small" onClick={() => onSelectPaperEvidence(model.model_id)}>
+                              {selectedEvidenceModelId === model.model_id ? "Open paper readiness" : "Use model for paper readiness"}
+                            </button>
+                          )}
+                          {canTrade ? (
+                            <button
+                              type="button"
+                              className="button button-secondary button-small"
+                              disabled={!isEligible || !paperReady || (Boolean(onSelectPaperEvidence) && model.model_id !== selectedEvidenceModelId)}
+                              title={isEligible ? "Deploy this ML model as a signal filter in Live Paper Trading" : "Model does not meet paper deployment criteria"}
+                              onClick={(e) => {
+                                deployTriggerRef.current = e.currentTarget;
+                                openDeployModal(model);
+                              }}
+                            >
+                              Deploy to paper
+                            </button>
+                          ) : (
+                            <span className="text-muted text-sm">View only</span>
+                          )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="button button-danger-subtle button-small"
+                              aria-label={`Delete model ${model.model_id}`}
+                              onClick={(e) => {
+                                deleteTriggerRef.current = e.currentTarget;
+                                setDeleteError(null);
+                                setDeleteTarget({ kind: "model", id: model.model_id });
+                              }}
+                            >
+                              <Trash2 size={13} /> Delete
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -783,6 +885,51 @@ export function MLStudioPanel({ paperReady = true, selectedEvidenceModelId, onSe
               </button>
             </div>
           </form>
+        </dialog>
+      )}
+
+      {/* WO-14 Modal: Admin-only Delete Confirmation */}
+      {deleteTarget && (
+        <dialog
+          ref={deleteDialogRef}
+          className="app-dialog"
+          aria-labelledby="ml-delete-modal-title"
+          aria-describedby="ml-delete-modal-desc"
+          onCancel={(e) => { e.preventDefault(); closeDeleteModal(); }}
+          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); closeDeleteModal(); } else { trapFocus(e); } }}
+        >
+          <div className="panel-heading" style={{ marginBottom: "16px" }}>
+            <div>
+              <h3 id="ml-delete-modal-title">
+                {deleteTarget.kind === "model" ? "Delete ML Model" : "Delete ML Experiment"}
+              </h3>
+              <p id="ml-delete-modal-desc">
+                Permanently delete {deleteTarget.kind === "model" ? "model artifact" : "experiment"}{" "}
+                <strong>{deleteTarget.id}</strong>?{" "}
+                {deleteTarget.kind === "model"
+                  ? "This deletes its manifest and weights from disk and refuses if any unarchived paper deployment references it."
+                  : "This deletes its saved experiment result from disk and refuses if any unarchived paper deployment references its models."}
+              </p>
+            </div>
+            <button type="button" aria-label="Close dialog" onClick={closeDeleteModal} className="icon-button" disabled={deleteBusy}>
+              <X size={16} />
+            </button>
+          </div>
+
+          {deleteError && (
+            <div className="api-error" role="alert" style={{ marginBottom: "14px" }}>
+              <div><p>{deleteError}</p></div>
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+            <button type="button" className="button button-secondary" onClick={closeDeleteModal} disabled={deleteBusy}>
+              Cancel
+            </button>
+            <button type="button" className="button button-danger" onClick={() => void handleConfirmDelete()} disabled={deleteBusy}>
+              {deleteBusy ? "Deleting…" : "Confirm delete"}
+            </button>
+          </div>
         </dialog>
       )}
     </div>
