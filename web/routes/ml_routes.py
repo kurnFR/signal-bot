@@ -27,6 +27,7 @@ from backtest.strategies import STRATEGIES
 from paper.engine import set_paper_config, sync_and_evaluate_paper_trading
 from notifications.telegram_notifier import send_telegram_message
 from web.auth import log_audit, require_admin
+from web.route_audit import audit
 
 router = APIRouter(prefix="/api/ml", tags=["machine-learning"])
 logger = logging.getLogger("web.ml_routes")
@@ -635,7 +636,7 @@ def trigger_generator_experiment(req: RunGeneratorExperimentRequest):
 
 
 @router.post("/deploy-to-paper")
-def deploy_ml_model_to_paper(req: DeployMLToPaperRequest):
+def deploy_ml_model_to_paper(req: DeployMLToPaperRequest, request: Request = None):
     """Deploys a trained ML Model as an active filter in Live Paper Trading."""
     if not _MODEL_ID_RE.match(req.model_id) or ".." in req.model_id:
         raise HTTPException(status_code=422, detail="Invalid model_id")
@@ -733,6 +734,9 @@ def deploy_ml_model_to_paper(req: DeployMLToPaperRequest):
                 telegram_status = {"success": False, "error": "Telegram deployment alert failed"}
 
         sync_res = sync_and_evaluate_paper_trading()
+        audit(request, "ML_MODEL_DEPLOYED_TO_PAPER", {
+            "model_id": req.model_id, "symbol": symbol, "timeframe": timeframe, "strategy_name": strategy_name,
+            "config_id": res.get("id") if isinstance(res, dict) else None})
 
         return {
             "status": "success",
@@ -772,10 +776,10 @@ def get_continuous_retraining_status():
 
 
 @router.post("/retraining/register")
-def register_retrain_model(req: RegisterRetrainRequest):
+def register_retrain_model(req: RegisterRetrainRequest, request: Request = None):
     """Register a strategy pipeline for continuous automated retraining."""
     from ml.online_retrainer import register_model_for_retraining
-    return register_model_for_retraining(
+    result = register_model_for_retraining(
         symbol=req.symbol,
         market=req.market,
         timeframe=req.timeframe,
@@ -783,6 +787,10 @@ def register_retrain_model(req: RegisterRetrainRequest):
         model_type=req.model_type,
         auto_promote=False,
     )
+    audit(request, "ML_RETRAINING_MODEL_REGISTERED", {
+        "symbol": req.symbol, "market": req.market, "timeframe": req.timeframe,
+        "strategy_name": req.strategy_name, "model_type": req.model_type})
+    return result
 
 
 class RetrainingEnabledRequest(BaseModel):
@@ -790,37 +798,42 @@ class RetrainingEnabledRequest(BaseModel):
 
 
 @router.put("/retraining/enabled")
-def set_retraining_subsystem_enabled(req: RetrainingEnabledRequest):
+def set_retraining_subsystem_enabled(req: RetrainingEnabledRequest, request: Request = None):
     """Enable/disable the whole continuous retraining subsystem."""
     from ml.online_retrainer import set_retraining_enabled
-    return {"status": "ok", "enabled": set_retraining_enabled(req.enabled)}
+    enabled = set_retraining_enabled(req.enabled)
+    audit(request, "ML_RETRAINING_SUBSYSTEM_SET", {"enabled": enabled})
+    return {"status": "ok", "enabled": enabled}
 
 
 @router.patch("/retraining/models/{key}")
 def set_retraining_model_enabled(key: str = ApiPath(..., min_length=1, max_length=200),
-                                 req: RetrainingEnabledRequest = Body(...)):
+                                 req: RetrainingEnabledRequest = Body(...), request: Request = None):
     """Pause/resume retraining for one registered model."""
     from ml.online_retrainer import set_model_retraining_enabled
     model = set_model_retraining_enabled(key, req.enabled)
     if model is None:
         raise HTTPException(status_code=404, detail="Registered model not found")
+    audit(request, "ML_RETRAINING_MODEL_SET", {"key": key, "enabled": req.enabled})
     return {"status": "ok", "model": model}
 
 
 @router.delete("/retraining/models/{key}")
-def remove_retraining_model(key: str = ApiPath(..., min_length=1, max_length=200)):
+def remove_retraining_model(key: str = ApiPath(..., min_length=1, max_length=200), request: Request = None):
     """Stop retraining a model and remove it from the registry (artifacts are kept)."""
     from ml.online_retrainer import unregister_model_for_retraining
     if not unregister_model_for_retraining(key):
         raise HTTPException(status_code=404, detail="Registered model not found")
+    audit(request, "ML_RETRAINING_MODEL_REMOVED", {"key": key})
     return {"status": "ok", "key": key}
 
 
 @router.post("/retraining/trigger")
-def trigger_continuous_retraining(background_tasks: BackgroundTasks, force: bool = False):
+def trigger_continuous_retraining(background_tasks: BackgroundTasks, force: bool = False, request: Request = None):
     """Trigger online retraining cycle across registered models."""
     from ml.online_retrainer import execute_retraining_cycle
     background_tasks.add_task(execute_retraining_cycle, force=force)
+    audit(request, "ML_RETRAINING_TRIGGERED", {"force": force})
     return {
         "status": "queued",
         "message": "Continuous online retraining cycle started in background.",
@@ -832,6 +845,7 @@ def trigger_single_model_retraining(
     background_tasks: BackgroundTasks,
     key: str = ApiPath(..., min_length=1, max_length=200),
     force: bool = True,
+    request: Request = None,
 ):
     """Trigger online retraining for a single active registered model."""
     from ml.online_retrainer import execute_retraining_cycle, get_registered_model
@@ -843,6 +857,7 @@ def trigger_single_model_retraining(
     if model.get("enabled") is False:
         raise HTTPException(status_code=409, detail="Retraining is paused for this model")
     background_tasks.add_task(execute_retraining_cycle, force=force, model_key=key)
+    audit(request, "ML_RETRAINING_TRIGGERED", {"key": key, "force": force})
     return {
         "status": "queued",
         "key": key,
