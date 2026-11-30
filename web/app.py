@@ -338,6 +338,8 @@ def _role_allowed(method: str, path: str, role: str) -> bool:
         return role in ("admin", "trader")
     if _is_prefix(path, ADMIN_OR_TRADER_PREFIXES):
         return role in ("admin", "trader")
+    if method.upper() == "DELETE" and _matches_route_template(path, ("/api/backtest/runs/{run_id}",)):
+        return role == "admin"
     if _is_prefix(path, TRADER_OR_ADMIN_PREFIXES) and method.upper() != "GET":
         return role in ("admin", "trader")
     if _is_prefix(path, RESEARCH_CONTROL_PREFIXES) and method.upper() != "GET":
