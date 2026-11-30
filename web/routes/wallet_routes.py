@@ -7,11 +7,12 @@ in web/app.py.
 import logging
 from typing import Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 
 import config
 from wallet_tracker import analyzer, store
+from web.route_audit import audit
 from wallet_tracker.chains import CHAINS, is_supported_chain, normalize_wallet
 
 router = APIRouter(prefix="/api/wallets", tags=["wallet-tracking"])
@@ -91,7 +92,7 @@ def wallets_get_settings():
 
 
 @router.put("/settings")
-def wallets_save_settings(req: WalletSettingsRequest):
+def wallets_save_settings(req: WalletSettingsRequest, request: Request = None):
     networks = list(dict.fromkeys(n.strip().lower() for n in req.networks))
     invalid = [n for n in networks if not is_supported_chain(n)]
     if invalid:
@@ -139,6 +140,10 @@ def wallets_save_settings(req: WalletSettingsRequest):
         raw_key = result.pop("birdeye_api_key", "")
         result["birdeye_api_key_masked"] = _mask_api_key(raw_key)
         result["has_birdeye_key"] = bool(raw_key)
+        audit(request, "WALLET_SETTINGS_UPDATED", {
+            **{k: v for k, v in settings.items() if k != "birdeye_api_key"},  # never log the key
+            "birdeye_key_changed": bool(req.clear_birdeye_api_key) or settings["birdeye_api_key"] != existing_key,
+        })
         return result
     except Exception as e:
         logger.exception("wallets_save_settings failed")
@@ -220,7 +225,7 @@ def wallets_tracked():
 
 
 @router.post("/tracked")
-def wallets_track(req: TrackRequest):
+def wallets_track(req: TrackRequest, request: Request = None):
     _check_chain(req.chain or "invalid")
     wallet = normalize_wallet(req.chain, req.wallet)
     if wallet is None:
@@ -228,6 +233,7 @@ def wallets_track(req: TrackRequest):
     label = (req.label or "").strip() or None
     try:
         store.track_wallet(req.chain, wallet, label)
+        audit(request, "WALLET_TRACKED", {"chain": req.chain, "wallet": wallet, "label": label})
         return {"status": "ok", "chain": req.chain, "wallet": wallet}
     except Exception as e:
         logger.exception("wallets_track failed")
@@ -235,7 +241,7 @@ def wallets_track(req: TrackRequest):
 
 
 @router.post("/tracked/toggle")
-def wallets_toggle_track(req: TrackRequest):
+def wallets_toggle_track(req: TrackRequest, request: Request = None):
     _check_chain(req.chain or "invalid")
     wallet = normalize_wallet(req.chain, req.wallet)
     if wallet is None:
@@ -243,6 +249,7 @@ def wallets_toggle_track(req: TrackRequest):
     label = (req.label or "").strip() or None
     try:
         tracked = store.toggle_wallet_tracking(req.chain, wallet, label)
+        audit(request, "WALLET_TRACKED" if tracked else "WALLET_UNTRACKED", {"chain": req.chain, "wallet": wallet})
         return {"status": "ok", "tracked": tracked, "chain": req.chain, "wallet": wallet}
     except Exception as e:
         logger.exception("wallets_toggle_track failed")
@@ -250,12 +257,13 @@ def wallets_toggle_track(req: TrackRequest):
 
 
 @router.delete("/tracked")
-def wallets_untrack_by_query(chain: str = Query(...), wallet: str = Query(...)):
+def wallets_untrack_by_query(chain: str = Query(...), wallet: str = Query(...), request: Request = None):
     _check_chain(chain)
     normalized = normalize_wallet(chain, wallet) or wallet
     try:
         if not store.untrack_wallet_by_address(chain, normalized):
             raise HTTPException(status_code=404, detail="Monitored wallet not found")
+        audit(request, "WALLET_UNTRACKED", {"chain": chain, "wallet": normalized})
         return {"status": "ok", "chain": chain, "wallet": normalized}
     except HTTPException:
         raise
@@ -269,18 +277,20 @@ class WalletLabelRequest(BaseModel):
 
 
 @router.patch("/tracked/{tracked_id}")
-def wallets_edit_label(tracked_id: int, req: WalletLabelRequest):
+def wallets_edit_label(tracked_id: int, req: WalletLabelRequest, request: Request = None):
     label = (req.label or "").strip() or None
     if not store.set_wallet_label(tracked_id, label):
         raise HTTPException(status_code=404, detail="Active tracked wallet not found")
+    audit(request, "WALLET_LABEL_UPDATED", {"tracked_id": tracked_id, "label": label})
     return {"status": "ok", "tracked_id": tracked_id, "label": label}
 
 
 @router.delete("/tracked/{tracked_id}")
-def wallets_untrack(tracked_id: int):
+def wallets_untrack(tracked_id: int, request: Request = None):
     try:
         if not store.untrack_wallet(tracked_id):
             raise HTTPException(status_code=404, detail="Monitored wallet not found")
+        audit(request, "WALLET_UNTRACKED", {"tracked_id": tracked_id})
         return {"status": "ok", "tracked_id": tracked_id}
     except HTTPException:
         raise
@@ -300,18 +310,20 @@ class WalletTelegramPreference(BaseModel):
 
 
 @router.put("/tracked/{tracked_id}/telegram")
-def wallets_set_telegram(tracked_id: int, req: WalletTelegramPreference):
+def wallets_set_telegram(tracked_id: int, req: WalletTelegramPreference, request: Request = None):
     if not store.set_wallet_telegram(tracked_id, req.enabled):
         raise HTTPException(status_code=404, detail="Active tracked wallet not found")
+    audit(request, "WALLET_TELEGRAM_ALERTS_SET", {"tracked_id": tracked_id, "enabled": req.enabled})
     return {"enabled": req.enabled}
 
 
 @router.post("/poll")
-def trigger_wallet_poll():
+def trigger_wallet_poll(request: Request = None):
     """Trigger an on-demand wallet tracker cycle/recompute."""
     try:
         from wallet_tracker import worker
         result = worker.recompute()
+        audit(request, "WALLET_POLL_TRIGGERED", {})
         return {"status": "success", "message": "Wallet tracker poll completed", "result": result}
     except Exception as e:
         logger.exception("wallets_poll failed")

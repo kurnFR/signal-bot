@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
 
 from web.auth import log_audit, require_admin
+from web.route_audit import audit
 
 from db.db import (
     fetch_ohlcv_with_features_df, insert_backtest_run, insert_backtest_trades, get_pool,
@@ -380,7 +381,7 @@ def get_promotion_policy():
 
 
 @router.put("/promotion-policy")
-def update_promotion_policy(req: StrategyAutoPromotionPolicyRequest):
+def update_promotion_policy(req: StrategyAutoPromotionPolicyRequest, request: Request = None):
     values = req.dict()
     for key in ("min_profit_factor", "min_expectancy_r", "max_drawdown_r", "min_rank_score"):
         if not math.isfinite(values[key]):
@@ -390,6 +391,7 @@ def update_promotion_policy(req: StrategyAutoPromotionPolicyRequest):
     except Exception as exc:
         logger.error("Failed to save auto-promotion policy (%s)", type(exc).__name__)
         raise HTTPException(status_code=500, detail="Unable to save promotion policy")
+    audit(request, "BACKTEST_PROMOTION_POLICY_UPDATED", dict(values))
 
     try:
         persisted_policy = get_strategy_auto_promotion_policy()
