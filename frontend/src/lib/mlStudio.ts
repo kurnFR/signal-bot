@@ -320,3 +320,29 @@ export async function deployMLModelToPaper(
     sync: isRecord(payload.sync) ? payload.sync : null,
   };
 }
+
+export async function deleteMLModel(
+  modelId: string,
+  signal?: AbortSignal,
+): Promise<{ status: string; model_id: string; deleted_weights: boolean }> {
+  if (!isNonEmptyString(modelId) || !SAFE_ML_ID.test(modelId) || modelId.includes("..")) {
+    throw new MLStudioActionError(400, "Invalid model ID");
+  }
+  return mlMutationRequest(`/api/ml/models/${encodeURIComponent(modelId.trim())}`, {
+    method: "DELETE",
+    signal,
+  });
+}
+
+export async function deleteMLExperiment(
+  experimentId: string,
+  signal?: AbortSignal,
+): Promise<{ status: string; experiment_id: string }> {
+  if (!isNonEmptyString(experimentId) || !SAFE_ML_ID.test(experimentId) || experimentId.includes("..")) {
+    throw new MLStudioActionError(400, "Invalid experiment ID");
+  }
+  return mlMutationRequest(`/api/ml/experiments/${encodeURIComponent(experimentId.trim())}`, {
+    method: "DELETE",
+    signal,
+  });
+}

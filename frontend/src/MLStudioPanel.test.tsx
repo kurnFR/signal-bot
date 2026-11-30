@@ -486,4 +486,116 @@ describe("ML Studio Workflows (ML-03 & ML-04) with RBAC", () => {
     // View only label present
     expect(screen.getByText("View only")).toBeInTheDocument();
   });
+
+  it("WO-14: hides model and experiment delete buttons for non-admin roles", async () => {
+    mockUseAuth.mockReturnValue({
+      user: { id: 2, username: "trader_bob", role: "trader", is_active: true },
+      logout: vi.fn(),
+      logoutError: null,
+    });
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(response(url))));
+
+    render(<MLStudioPanel />);
+    expect(await screen.findByText("btc-trend-model")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete model/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete experiment/i })).not.toBeInTheDocument();
+  });
+
+  it("WO-14: admin deletes a model after confirmation naming the model and handles 409 conflict", async () => {
+    mockUseAuth.mockReturnValue({
+      user: { id: 1, username: "admin_alice", role: "admin", is_active: true },
+      logout: vi.fn(),
+      logoutError: null,
+    });
+    let modelDeleted = false;
+    let rejectWith409 = true;
+
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      const path = new URL(url, "http://localhost").pathname;
+      const method = init?.method ?? "GET";
+      if (path === "/api/ml/models/btc-trend-model" && method === "DELETE") {
+        if (rejectWith409) {
+          return Promise.resolve(new Response(
+            JSON.stringify({ detail: "Model 'btc-trend-model' is in use by deployment(s): [7] (archive them first)" }),
+            { status: 409, headers: { "content-type": "application/json" } },
+          ));
+        }
+        modelDeleted = true;
+        return Promise.resolve(new Response(
+          JSON.stringify({ status: "deleted", model_id: "btc-trend-model", deleted_weights: true }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ));
+      }
+      if (path === "/api/ml/models") {
+        return Promise.resolve(new Response(
+          JSON.stringify({ models: modelDeleted ? [] : models.models }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ));
+      }
+      return Promise.resolve(response(url));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<MLStudioPanel />);
+    const deleteBtn = await screen.findByRole("button", { name: "Delete model btc-trend-model" });
+    fireEvent.click(deleteBtn);
+
+    const dialog = screen.getByRole("dialog", { name: "Delete ML Model" });
+    expect(within(dialog).getByText("btc-trend-model")).toBeInTheDocument();
+
+    // First attempt returns 409 conflict and renders the backend message in place.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm delete" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/in use by deployment\(s\): \[7\]/i);
+    expect(screen.getAllByText("btc-trend-model").length).toBeGreaterThanOrEqual(1);
+
+    // Second attempt succeeds and refreshes the list.
+    rejectWith409 = false;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm delete" }));
+    expect(await screen.findByText("Deleted model 'btc-trend-model'.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("No saved model manifests were returned.")).toBeInTheDocument();
+    });
+  });
+
+  it("WO-14: admin deletes an experiment after confirmation naming the experiment", async () => {
+    mockUseAuth.mockReturnValue({
+      user: { id: 1, username: "admin_alice", role: "admin", is_active: true },
+      logout: vi.fn(),
+      logoutError: null,
+    });
+    let expDeleted = false;
+
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      const path = new URL(url, "http://localhost").pathname;
+      const method = init?.method ?? "GET";
+      if (path === "/api/ml/experiments/btc-trend-test" && method === "DELETE") {
+        expDeleted = true;
+        return Promise.resolve(new Response(
+          JSON.stringify({ status: "deleted", experiment_id: "btc-trend-test" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ));
+      }
+      if (path === "/api/ml/experiments") {
+        return Promise.resolve(new Response(
+          JSON.stringify({ experiments: expDeleted ? [] : experiments.experiments }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ));
+      }
+      return Promise.resolve(response(url));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<MLStudioPanel />);
+    const deleteBtn = await screen.findByRole("button", { name: "Delete experiment btc-trend-test" });
+    fireEvent.click(deleteBtn);
+
+    const dialog = screen.getByRole("dialog", { name: "Delete ML Experiment" });
+    expect(within(dialog).getByText("btc-trend-test")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm delete" }));
+    expect(await screen.findByText("Deleted experiment 'btc-trend-test'.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("No experiments with a recorded market and usable test trades.")).toBeInTheDocument();
+    });
+  });
 });
