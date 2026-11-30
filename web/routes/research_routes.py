@@ -30,7 +30,7 @@ import math
 import os
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -43,6 +43,8 @@ from db.db import (
 )
 
 router = APIRouter(prefix="/api/research", tags=["research-bots"])
+from web.route_audit import audit
+
 logger = logging.getLogger("web.research_routes")
 
 
@@ -235,10 +237,11 @@ def screener_control_get():
 
 
 @router.post("/screener/control")
-def screener_control_set(req: BotControlRequest):
+def screener_control_set(req: BotControlRequest, request: Request = None):
     overrides = _filter_overrides(req.overrides, SCREENER_TUNABLE_FIELDS, "screener")
     try:
         set_screener_control(req.enabled, overrides)
+        audit(request, "SCREENER_CONTROL_SET", {"enabled": req.enabled, "overrides": overrides})
         return {"status": "ok", "note": "Takes effect within ~60s -- the screener polls this table on its main loop tick, no restart needed."}
     except Exception as e:
         logger.error("screener_control_set failed (%s)", type(e).__name__)

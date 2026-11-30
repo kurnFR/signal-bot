@@ -137,3 +137,40 @@ describe("read-only same-origin API transport", () => {
     window.removeEventListener("signal-bot:session-expired", listener);
   });
 });
+
+describe("apiRequest JSON content type", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const ok = () => new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } });
+
+  it("sets Content-Type for the json option", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok());
+    vi.stubGlobal("fetch", fetchMock);
+    await apiRequest("/api/telegram/config", { method: "PUT", json: { chat_id: "1" } });
+    const init = fetchMock.mock.calls[0][1];
+    expect(init.headers["Content-Type"]).toBe("application/json");
+    expect(init.body).toBe('{"chat_id":"1"}');
+  });
+
+  it("defaults a bare string body to JSON instead of text/plain (FastAPI 422)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok());
+    vi.stubGlobal("fetch", fetchMock);
+    await apiRequest("/api/telegram/config", { method: "PUT", body: JSON.stringify({ chat_id: "1" }) });
+    expect(fetchMock.mock.calls[0][1].headers["Content-Type"]).toBe("application/json");
+  });
+
+  it("never overrides an explicit Content-Type, in any header casing", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok());
+    vi.stubGlobal("fetch", fetchMock);
+    await apiRequest("/api/x", { method: "POST", body: "a=b", headers: { "content-type": "application/x-www-form-urlencoded" } });
+    const headers = fetchMock.mock.calls[0][1].headers;
+    expect(headers["content-type"]).toBe("application/x-www-form-urlencoded");
+    expect(headers["Content-Type"]).toBeUndefined();
+  });
+
+  it("adds no Content-Type to bodyless requests", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok());
+    vi.stubGlobal("fetch", fetchMock);
+    await apiRequest("/api/x", { method: "DELETE" });
+    expect(fetchMock.mock.calls[0][1].headers["Content-Type"]).toBeUndefined();
+  });
+});

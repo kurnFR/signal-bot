@@ -20,3 +20,6 @@ venv/
 # Runtime-generated data (tracked historical files need a separate safe untracking step)
 custom_strategies.json
 Screen/signals.jsonl
+
+# Local browser walkthrough failure screenshots (keep out of git; use CI artifacts or local inspection)
+docs/screenshots/wo11/

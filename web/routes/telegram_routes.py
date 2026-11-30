@@ -8,6 +8,7 @@ import logging
 from config import MYSQL_CONFIG
 from paper.outbox_store import get_outbox_counts, get_outbox_enqueue_gate_status
 from web.auth import require_admin
+from web.route_audit import audit
 from notifications.telegram_notifier import (
     get_telegram_config,
     get_telegram_outbox_authorization,
@@ -78,9 +79,10 @@ def get_status(request: Request):
 
 
 @router.post("/test")
-def run_test(req: Optional[TelegramTestRequest] = None, admin: dict = Depends(require_admin)):
+def run_test(req: Optional[TelegramTestRequest] = None, admin: dict = Depends(require_admin), request: Request = None):
     custom_msg = req.custom_message if req else None
     res = test_telegram_connection(custom_message=custom_msg) if custom_msg is not None else test_telegram_connection()
     if not res.get("success") and not res.get("bot"):
         raise HTTPException(status_code=400, detail=res.get("error", "Telegram test failed"))
+    audit(request, "TELEGRAM_TEST_SENT", {"custom_message": custom_msg is not None, "success": bool(res.get("success"))})
     return res

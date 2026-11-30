@@ -15,6 +15,7 @@ from config import SPOT_KLINE_URL, FUTURES_KLINE_URL
 from features.build_features import build_one
 from web import job_store
 from web.auth import log_audit, require_admin
+from web.route_audit import audit
 
 router = APIRouter(prefix="/api/master-data", tags=["master-data"])
 logger = logging.getLogger("web.master_data")
@@ -282,7 +283,7 @@ def get_data_coverage():
 
 
 @router.post("/backfill")
-def trigger_backfill(req: BackfillRequest, background_tasks: BackgroundTasks):
+def trigger_backfill(req: BackfillRequest, background_tasks: BackgroundTasks, request: Request = None):
     symbol = req.symbol.strip().upper()
     market = req.market.strip().lower()
     timeframe = req.timeframe.strip()
@@ -315,12 +316,14 @@ def trigger_backfill(req: BackfillRequest, background_tasks: BackgroundTasks):
         daemon=True
     )
     thread.start()
+    audit(request, "MASTER_DATA_BACKFILL_STARTED", {
+        "job_id": job_id, "symbol": symbol, "market": market, "timeframe": timeframe, "years": req.years})
 
     return job_info
 
 
 @router.post("/build-features")
-def trigger_build_features(req: FeatureBuildRequest):
+def trigger_build_features(req: FeatureBuildRequest, request: Request = None):
     symbol = req.symbol.strip().upper()
     market = req.market.strip().lower()
     timeframe = req.timeframe.strip()
@@ -350,6 +353,8 @@ def trigger_build_features(req: FeatureBuildRequest):
         daemon=True
     )
     thread.start()
+    audit(request, "MASTER_DATA_FEATURES_STARTED", {
+        "job_id": job_id, "symbol": symbol, "market": market, "timeframe": timeframe})
 
     return job_info
 

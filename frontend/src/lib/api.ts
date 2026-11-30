@@ -76,6 +76,10 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       headers["Content-Type"] = "application/json";
     }
     body = JSON.stringify(options.json);
+  } else if (typeof body === "string" && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) {
+    // A bare string body is sent as text/plain, which every JSON endpoint rejects with a 422.
+    // All API bodies here are JSON; prefer the `json` option, this is only a safety net.
+    headers["Content-Type"] = "application/json";
   }
 
   const response = await fetch(path, {
