@@ -44,17 +44,20 @@ async def run():
                             continue
                         if now - last_write.get(symbol, 0) < FUNDING_WRITE_INTERVAL_SECONDS:
                             continue
+                        next_funding = int(item.get("T") or 0)
+                        if next_funding <= 0:
+                            continue
                         rows.append((
                             symbol,
                             int(item["E"]),
                             item["p"],   # mark price
                             item.get("i"),  # index price
                             item["r"],   # funding rate
-                            int(item["T"]) if item.get("T") else None,  # next funding time
+                            next_funding,
                         ))
                         last_write[symbol] = now
                     if rows:
-                        upsert_funding(rows)
+                        upsert_funding(rows, snapshot=True)
                     heartbeat("ws_funding")
         except Exception as e:
             logger.warning(f"disconnected: {e}. Reconnecting in {backoff}s")

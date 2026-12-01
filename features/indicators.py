@@ -16,17 +16,31 @@ import numpy as np
 import pandas as pd
 
 
+def _wilder_average(values: pd.Series, period: int) -> pd.Series:
+    """Seed with the first complete simple average, then use Wilder's recurrence."""
+    if period < 1:
+        raise ValueError("Wilder period must be positive")
+    averages = values.rolling(period, min_periods=period).mean()
+    complete = np.flatnonzero(averages.notna())
+    if not len(complete):
+        return averages
+    first = complete[0]
+    seeded = values.astype(float).copy()
+    seeded.iloc[:first] = np.nan
+    seeded.iloc[first] = averages.iloc[first]
+    return seeded.ewm(alpha=1 / period, adjust=False).mean()
+
+
 def rsi(df: pd.DataFrame, period: int) -> pd.Series:
     """Wilder's RSI."""
     delta = df["close"].diff()
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
-    avg_gain = gain.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
-    avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
-    rs = avg_gain / avg_loss.replace(0, np.nan)
-    out = 100 - (100 / (1 + rs))
-    # Where avg_loss is 0 (no losses in window) RSI is defined as 100
-    out = out.where(avg_loss != 0, 100)
+    avg_gain = _wilder_average(gain, period)
+    avg_loss = _wilder_average(loss, period)
+    movement = avg_gain + avg_loss
+    # Use neutral RSI for a completely flat seed. One-sided moves yield 0 or 100.
+    out = (100 * avg_gain / movement).mask(movement == 0, 50.0)
     return out.rename("rsi")
 
 
@@ -53,7 +67,7 @@ def atr(df: pd.DataFrame, period: int) -> pd.DataFrame:
         (df["high"] - prev_close).abs(),
         (df["low"] - prev_close).abs(),
     ], axis=1).max(axis=1)
-    atr_val = tr.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
+    atr_val = _wilder_average(tr, period)
     atr_pct = (atr_val / df["close"]) * 100
     return pd.DataFrame({"atr": atr_val, "atr_pct": atr_pct})
 

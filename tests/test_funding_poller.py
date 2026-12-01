@@ -418,7 +418,8 @@ def test_upsert_funding_and_watermark_mocked_db_execution():
     mock_cur.fetchone.return_value = (1786204800000,)
     latest = db_module.get_latest_funding_time("BTCUSDT", pool=mock_pool)
     assert latest == 1786204800000
-    mock_cur.execute.assert_called_with("SELECT MAX(event_time) FROM funding_rate WHERE symbol = %s", ("BTCUSDT",))
+    mock_cur.execute.assert_called_with("SELECT MAX(event_time) FROM funding_rate WHERE symbol = %s "
+                                        "AND next_funding_time IS NULL AND index_price IS NULL", ("BTCUSDT",))
     mock_conn.close.assert_called_once()
 
     # 2. Test upsert_funding

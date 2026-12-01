@@ -321,16 +321,9 @@ def parse_funding_item(item: Dict[str, Any]) -> Tuple[str, int, Optional[str], O
         raise ValueError(f"Invalid fundingRate value '{funding_rate_raw}' in item: {item}")
 
     mark_price = clean_decimal(item.get("markPrice"))
-    index_price = clean_decimal(item.get("indexPrice"))
-
-    next_funding_time = None
-    if item.get("nextFundingTime") is not None:
-        try:
-            next_funding_time = int(item["nextFundingTime"])
-        except (ValueError, TypeError):
-            next_funding_time = None
-
-    return (symbol, funding_time, mark_price, index_price, funding_rate, next_funding_time)
+    # This endpoint supplies settled events. Index price and the next funding
+    # timestamp belong to the mark-price stream in the shared history table.
+    return (symbol, funding_time, mark_price, None, funding_rate, None)
 
 
 def fetch_funding_page(

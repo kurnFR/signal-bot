@@ -206,19 +206,26 @@ def upsert_ohlcv(rows, pool=None, conn=None, commit=None):
                 pass
 
 
-def upsert_funding(rows, pool=None):
-    """rows: (symbol, event_time, mark_price, index_price, funding_rate, next_funding_time)"""
+def upsert_funding(rows, pool=None, *, snapshot=False):
+    """REST settlements take precedence over streaming quotes at the same timestamp."""
     if not rows:
         return
     sql = """
         INSERT INTO funding_rate (symbol, event_time, mark_price, index_price, funding_rate, next_funding_time)
         VALUES (%s,%s,%s,%s,%s,%s)
+    """
+    if snapshot:
+        # A quote at the exact settlement millisecond must never replace the
+        # authoritative REST row, regardless of which collector runs first.
+        sql += " ON DUPLICATE KEY UPDATE event_time=VALUES(event_time)"
+    else:
+        sql += """
         ON DUPLICATE KEY UPDATE
             mark_price=VALUES(mark_price),
             index_price=VALUES(index_price),
             funding_rate=VALUES(funding_rate),
             next_funding_time=VALUES(next_funding_time)
-    """
+        """
     p = pool or get_funding_pool()
     conn = p.get_connection()
     with _owned_cursor(conn) as cur:
@@ -227,11 +234,12 @@ def upsert_funding(rows, pool=None):
 
 
 def get_latest_funding_time(symbol, pool=None):
-    """Return max event_time (ms) for symbol, or None if no records exist."""
+    """Return the REST settlement watermark, excluding live mark-price quotes."""
     p = pool or get_funding_pool()
     conn = p.get_connection()
     with _owned_cursor(conn) as cur:
-        cur.execute("SELECT MAX(event_time) FROM funding_rate WHERE symbol = %s", (symbol,))
+        cur.execute("SELECT MAX(event_time) FROM funding_rate WHERE symbol = %s "
+                    "AND next_funding_time IS NULL AND index_price IS NULL", (symbol,))
         row = cur.fetchone()
         return row[0] if row and row[0] is not None else None
 
@@ -251,6 +259,7 @@ def fetch_settled_funding_events(
         AND event_time > %s
         AND event_time <= %s
         AND mark_price IS NOT NULL
+        AND next_funding_time IS NULL AND index_price IS NULL
       ORDER BY event_time ASC
 
     Validates:
@@ -271,6 +280,7 @@ def fetch_settled_funding_events(
               AND event_time > %s
               AND event_time <= %s
               AND mark_price IS NOT NULL
+              AND next_funding_time IS NULL AND index_price IS NULL
             ORDER BY event_time ASC
             """,
             (symbol.strip().upper(), int(start_time), int(end_time)),
@@ -676,6 +686,7 @@ def fetch_ohlcv_with_features_df(symbol, market, timeframe, closed_only=True, in
             SELECT event_time, funding_rate
             FROM funding_rate
             WHERE symbol=%(symbol)s AND funding_rate IS NOT NULL
+              AND next_funding_time IS NULL AND index_price IS NULL
             ORDER BY event_time ASC
         """
         funding_df = pd.read_sql(funding_sql, engine, params={"symbol": symbol})

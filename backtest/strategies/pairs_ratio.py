@@ -288,7 +288,7 @@ def run(df: pd.DataFrame, params: dict) -> list:
     if pair_df is None or len(pair_df) == 0:
         return []
     ratio_df = _build_ratio_df(df, pair_df, params)
-    return simulate(ratio_df, params, _long_condition, _short_condition, _stop_target)
+    return simulate(ratio_df, dict(params, is_pairs_ratio=True), _long_condition, _short_condition, _stop_target)
 
 
 def run_inverse(df: pd.DataFrame, params: dict) -> list:
@@ -297,4 +297,4 @@ def run_inverse(df: pd.DataFrame, params: dict) -> list:
     if pair_df is None or len(pair_df) == 0:
         return []
     ratio_df = _build_ratio_df(df, pair_df, params)
-    return simulate(ratio_df, params, _short_condition, _long_condition, _stop_target)
+    return simulate(ratio_df, dict(params, is_pairs_ratio=True), _short_condition, _long_condition, _stop_target)

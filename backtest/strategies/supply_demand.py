@@ -11,10 +11,8 @@ Zone detection and "is this zone still active" tracking require looking
 back over prior bars -- this is precomputed once per run() call via a
 single forward pass over the data (active_demand_low/high,
 active_supply_low/high columns), then simulate() only ever reads the
-current row (same interface as every other strategy). No lookahead: a
-zone only becomes usable starting the SAME bar as its confirming
-displacement candle (which itself only uses that bar's own OHLC, same
-convention as every other strategy's signal bar) -- never a future bar.
+current row (same interface as every other strategy). A zone first
+becomes usable on the bar following its confirming displacement candle.
 
 LONG: price's low touches into the currently active demand zone (low <=
       zone_high) while the close stays above the zone's low (a reaction,
@@ -56,6 +54,10 @@ def _precompute_zones(df: pd.DataFrame, params: dict) -> pd.DataFrame:
     max_age = params["SD_MAX_ZONE_AGE_BARS"]
 
     for i in range(n):
+        if cur_demand is not None and i - cur_demand[2] > max_age:
+            cur_demand = None
+        if cur_supply is not None and i - cur_supply[2] > max_age:
+            cur_supply = None
         # Record the zone state as it existed BEFORE this bar's own possible
         # confirmation -- a zone only becomes tradable starting the bar
         # AFTER it forms, never the same bar as its own displacement candle
@@ -81,11 +83,6 @@ def _precompute_zones(df: pd.DataFrame, params: dict) -> pd.DataFrame:
                 cur_demand = (lows[i - 1], highs[i - 1], i)
             if is_base[i - 1] and is_bear_displacement[i]:
                 cur_supply = (lows[i - 1], highs[i - 1], i)
-
-        if cur_demand is not None and i - cur_demand[2] > max_age:
-            cur_demand = None
-        if cur_supply is not None and i - cur_supply[2] > max_age:
-            cur_supply = None
 
     df["active_demand_low"] = active_demand_low
     df["active_demand_high"] = active_demand_high

@@ -1,10 +1,10 @@
 # Strategies
 
-The strategy library, the validation workflow, and the results that passed holdout. Rules behind the workflow are in [ARCHITECTURE.md](ARCHITECTURE.md#8-engineering-rules).
+This guide describes the strategy library, its validation workflow and the available holdout evidence. [Engineering rules](ARCHITECTURE.md#8-engineering-rules)
 
 ## 1. Library
 
-12 base strategies live in `backtest/strategies/`. Each also has an `inverse_<name>` variant (long and short swapped), registered automatically, so the registry holds **24** runnable names. All share `backtest/simulate.py` (next-bar-open entry, ATR stop/target, optional trailing stop, fees and slippage).
+The registry contains 12 rule families with an inverse for each, 16 RetailBot2 keys, and one standalone ML generator. All 41 built-in keys use the shared simulator. The generator also requires an eligible model for paper use.
 
 | `NAME` | Idea | Extra data it needs |
 |---|---|---|
@@ -21,13 +21,13 @@ The strategy library, the validation workflow, and the results that passed holdo
 | `pairs_ratio_v1` | Z-score of the price ratio to a base leg (default `BTCUSDT`) reverting to its mean | second symbol's data |
 | `volatility_breakout_v1` | Breakouts filtered by expanding volatility and a trend regime | none |
 
-Custom strategies can also be defined as JSON conditions (indicator, operator, value) from the dashboard; they are stored in `custom_strategies.json`.
+The dashboard stores custom JSON rules in the `custom_strategies` database table. The import tool can load legacy definitions from `custom_strategies.json`.
 
 ## 2. Guidance
 
-- **Use 4h and 1d.** On 15m and 1h, ATR-sized stops are often similar in size to round-trip costs, so costs consume most of any edge. The timeframes stay in the data for completeness; do not expect them to validate.
-- **A profitable train result is not evidence.** Parameter optimization on train data regularly makes results look better and then fails holdout. Treat holdout as the test, not the optimizer.
-- **Only the strategies in section 4 have passed holdout.** The rest are implemented and usable for research, but have no validated edge; deploying them to paper trading is exploration, not confirmation.
+- **Check costs against the move being traded.** The December 2026 intraday audit tested 86 existing configurations per market and timeframe through November 29. Each of the four development-selected candidates lost money on holdout at both standard and reduced costs. [XAUUSDT and BTCUSDT audit](XAU_BTC_INTRADAY_AUDIT.md)
+- **Freeze parameter choices before testing on unseen data.** Parameter optimization can select strategies that benefited from chance during development.
+- **Revalidate archived results with current calculations.** The two historical holdout results in section 4 used earlier versions of the indicator and accounting code.
 
 ## 3. Validation workflow
 
@@ -51,14 +51,14 @@ What to look for in walk-forward: the edge should hold, ideally strengthen, into
 
 The dashboard's **Run all strategies** (Battle Royale) ranks every variant on one symbol/timeframe/segment, requiring positive expectancy and profit factor of at least 1.0 to reach the podium. That is a screening aid; it does not replace the holdout check.
 
-## 4. Results that passed holdout
+## 4. Archived results that passed holdout
 
 | Strategy | Market | Result on the holdout segment |
 |---|---|---|
 | `confluence_ensemble_v1` | `ETHUSDT` spot, 1d | +0.494 R average, 9 trades, 44.4% win rate, profit factor 1.85 |
 | `pairs_ratio_v1` | `BNBUSDT` futures, 1d (`PAIRS_ZSCORE_LOOKBACK_BARS=50`, `PAIRS_ZSCORE_ENTRY_THRESHOLD=1.5`, trailing stop on, `TRAIL_ACTIVATION_R=1.0`, `TRAIL_DISTANCE_ATR_MULT=2.0`) | +0.711 R average, 16 trades, 43.75% win rate, profit factor 2.10, max drawdown 6.67 R. Walk-forward profitable in 4 of 4 folds |
 
-These are small samples measured on the holdout window at the time. Treat them as candidates to monitor in paper trading, not proof, and re-validate as new data arrives (the holdout window is the newest 20% and shifts as history grows).
+The BNB ratio result uses synthetic OHLC bounds and single-instrument accounting. A tradable spread requires position sizes, fills, fees and funding for each leg.
 
 ## 5. Adding a strategy
 

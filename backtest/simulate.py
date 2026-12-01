@@ -83,7 +83,7 @@ def simulate(df: pd.DataFrame, params: dict, long_condition, short_condition, st
     symbol = params.get("symbol")
     strategy_name = params.get("strategy_name", "")
     is_pairs = (
-        strategy_name == "pairs_ratio_v1"
+        strategy_name in ("pairs_ratio_v1", "inverse_pairs_ratio_v1")
         or params.get("is_pairs_ratio", False)
         or (df is not None and "ratio" in df.columns)
     )

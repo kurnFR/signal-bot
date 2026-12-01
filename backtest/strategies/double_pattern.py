@@ -44,9 +44,9 @@ def _precompute_double_patterns(df: pd.DataFrame, params: dict) -> pd.DataFrame:
     # (once N bars afterward have been seen). shift(N) moves values N
     # positions later in the index, so shifted[j] == raw[j-N] -- exactly
     # "what we know about position j-N, now that we've reached position j".
-    pivot_low_confirmed = is_pivot_low_raw.shift(N).fillna(False).values
+    pivot_low_confirmed = is_pivot_low_raw.shift(N, fill_value=False).values
     pivot_low_price = df["low"].shift(N).values
-    pivot_high_confirmed = is_pivot_high_raw.shift(N).fillna(False).values
+    pivot_high_confirmed = is_pivot_high_raw.shift(N, fill_value=False).values
     pivot_high_price = df["high"].shift(N).values
 
     highs = df["high"].values
@@ -102,22 +102,20 @@ def _precompute_double_patterns(df: pd.DataFrame, params: dict) -> pd.DataFrame:
 
 
 def _long_condition(row, prev_row, params):
-    if row["double_bottom_neckline"] is None or pd.isna(row["atr_pct"]):
+    if pd.isna(row["double_bottom_neckline"]) or pd.isna(row["atr_pct"]):
         return False
     neckline = row["double_bottom_neckline"]
-    prev_neckline = prev_row["double_bottom_neckline"]
     broke_above = row["close"] > neckline
-    fresh_break = prev_neckline is None or prev_row["close"] <= (prev_neckline if prev_neckline is not None else neckline)
+    fresh_break = prev_row["close"] <= neckline
     return broke_above and fresh_break and row["atr_pct"] >= params["VOLATILITY_THRESHOLD_PCT"]
 
 
 def _short_condition(row, prev_row, params):
-    if row["double_top_neckline"] is None or pd.isna(row["atr_pct"]):
+    if pd.isna(row["double_top_neckline"]) or pd.isna(row["atr_pct"]):
         return False
     neckline = row["double_top_neckline"]
-    prev_neckline = prev_row["double_top_neckline"]
     broke_below = row["close"] < neckline
-    fresh_break = prev_neckline is None or prev_row["close"] >= (prev_neckline if prev_neckline is not None else neckline)
+    fresh_break = prev_row["close"] >= neckline
     return broke_below and fresh_break and row["atr_pct"] >= params["VOLATILITY_THRESHOLD_PCT"]
 
 

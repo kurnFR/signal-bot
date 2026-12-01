@@ -1130,7 +1130,7 @@ def _funding_cost_for_position(pos: Dict[str, Any], exit_time: int) -> float:
         return 0.0
 
     strategy_name = str(pos.get("strategy_name") or "")
-    if strategy_name == "pairs_ratio_v1" or bool(pos.get("is_pairs_ratio")):
+    if strategy_name in PAIRS_STRATEGIES or bool(pos.get("is_pairs_ratio")):
         logger.warning(
             "Paper position #%s (%s/%s): pairs_ratio trades a synthetic ratio without an "
             "executable two-leg sizing model; skipping single-leg funding accrual "

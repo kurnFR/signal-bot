@@ -212,7 +212,9 @@ def calculate_trade_accounting(
     risk_amount = None
     r_multiple = None
     if stop_price is not None:
-        risk_amount = abs(entry_price - stop_price) * quantity
+        # Paper sizes on the filled entry. The same order must have the same
+        # initial risk whether entry slippage is applied here or at fill time.
+        risk_amount = abs(entry_exec - stop_price) * quantity
         _require_finite(risk_amount=risk_amount)
         if risk_amount > 0:
             r_multiple = net_pnl / risk_amount
