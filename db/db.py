@@ -314,6 +314,22 @@ def fetch_settled_funding_events(
     return events
 
 
+def fetch_news_open_interest(symbol, start_ms, end_ms):
+    """Bounded, read-only OI history in base/contract units, never quote value."""
+    conn = get_pool().get_connection()
+    with _owned_cursor(conn, dictionary=True) as cur:
+        cur.execute(
+            """
+            SELECT event_time, open_interest
+            FROM open_interest
+            WHERE symbol = %s AND event_time > %s AND event_time <= %s
+            ORDER BY event_time ASC
+            """,
+            (symbol.strip().upper(), int(start_ms), int(end_ms)),
+        )
+        return cur.fetchall()
+
+
 def upsert_open_interest(rows):
     """rows: (symbol, event_time, open_interest, open_interest_value)"""
     if not rows:
