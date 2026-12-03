@@ -125,7 +125,7 @@ export function NewsAIPanel() {
         ]} />
 
     </section>
-    <NewsRiskPanel />
+    <NewsRiskPanel isAdmin={isAdmin} />
     <NewsRiskPerformancePanel />
     <NewsAISettingsCard isAdmin={isAdmin} />
     <section className="panel" aria-labelledby="news-events-title">
