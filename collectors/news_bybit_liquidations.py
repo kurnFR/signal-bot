@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 async def collect():
     from db.news_liquidations import store_liquidation_observations
     from db.db import heartbeat
+    from db.service_control import is_service_paused
     async with websockets.connect(URL, open_timeout=10, close_timeout=5,
                                   max_size=MAX_FRAME, max_queue=16,
                                   ping_interval=20, ping_timeout=10) as ws:
@@ -37,6 +38,8 @@ async def collect():
                 await ws.send(json.dumps({"op":"ping"}))
                 next_ping = now+20
             if now >= next_beat:
+                if os.getenv(FLAG, "").strip() != "1" or is_service_paused("news_ai", use_cache=False):
+                    return
                 heartbeat("news_bybit_liquidations",detail=f"Subscribed; {received} observed records this session; coverage unknown")
                 next_beat = now+30
             try:
@@ -67,6 +70,7 @@ def run():
             continue
         try:
             asyncio.run(collect())
+            delay = 5
         except Exception as exc:
             logger.warning("Public liquidation stream unavailable (%s)",type(exc).__name__)
             heartbeat("news_bybit_liquidations",status="error",detail=type(exc).__name__)
