@@ -21,6 +21,7 @@ from collectors.econ_calendar_poller import run as econ_calendar_run
 from ai.news_strategy_engine import run as news_strategy_run
 from ai.news_execution import run as news_execution_run
 from ai.news_reaction_worker import run as news_reaction_run
+from notifications.news_risk_scheduler import run as news_risk_digest_run
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("run_news_ai")
@@ -58,6 +59,7 @@ def main():
         ("news_strategy_engine", news_strategy_run),
         ("news_execution", news_execution_run),
         ("news_reaction_worker", news_reaction_run),
+        ("news_risk_digest", news_risk_digest_run),
     ]
 
     threads = [start_worker(name, fn) for name, fn in workers]
