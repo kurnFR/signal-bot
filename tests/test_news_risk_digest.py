@@ -25,6 +25,7 @@ def test_scheduler_disabled_by_default_and_explicit_gate(monkeypatch):
     db = Mock()
     assert scheduler.queue_risk_digest(db, 3700) is False
     monkeypatch.setenv(scheduler.FLAG, "1")
+    monkeypatch.setattr(scheduler, "risk_delivery_enabled", Mock(return_value=True))
     monkeypatch.setattr(scheduler, "is_telegram_delivery_authorized", Mock(return_value=False))
     assert scheduler.queue_risk_digest(db, 3700) is False
     fetch.assert_not_called()
@@ -46,3 +47,12 @@ def test_scheduler_uses_hourly_durable_key_and_fresh_input(monkeypatch):
     assert kwargs["event_type"] == "operational"
     assert kwargs["deduplicate"] is True
     assert kwargs["payload"]["news_risk_expires_at"] == 4000
+
+
+def test_scheduler_saved_opt_in_required(monkeypatch):
+    monkeypatch.setenv(scheduler.FLAG, "1")
+    monkeypatch.setattr(scheduler, "risk_delivery_enabled", Mock(return_value=False))
+    monkeypatch.setattr(scheduler, "is_telegram_delivery_authorized", Mock(return_value=True))
+    db = Mock()
+    assert scheduler.queue_risk_digest(db, 3700) is False
+    db.enqueue_telegram_outbox_event.assert_not_called()
