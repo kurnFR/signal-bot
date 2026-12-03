@@ -29,6 +29,7 @@ import math
 from datetime import datetime, timezone
 from ai.news_evidence import group_news_evidence, evidence_summary
 from ai.news_futures_evidence import summarize_open_interest
+from ai.news_risk_snapshot import build_risk_evaluation
 from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle, observed_market_risk
 import argparse
 from collections import defaultdict
@@ -46,7 +47,7 @@ from config import (
 from db.db import (
     get_unprocessed_news_events, mark_news_events_processed, insert_news_ai_signal,
     fetch_ohlcv_with_features_df, get_active_paper_symbols, heartbeat,
-    fetch_settled_funding_events, fetch_news_open_interest,
+    fetch_settled_funding_events, fetch_news_open_interest, insert_news_risk_evaluation,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -169,7 +170,7 @@ def _market_context(symbol, market, timeframe):
         as_of_ms = min(int(latest["close_time"]), int(time.time() * 1000))
         funding = _funding_context(symbol, as_of_ms)
         oi = _open_interest_context(symbol, as_of_ms)
-        return {**metrics, **funding, **oi, "last_close": float(latest["close"]), "atr": float(atr)}
+        return {**metrics, **funding, **oi, "candle_close_ms": as_of_ms, "last_close": float(latest["close"]), "atr": float(atr)}
     except Exception as e:
         logger.warning(f"Could not fetch market context for {symbol}: {e}")
         return None
@@ -356,8 +357,11 @@ def parse_model_output(text):
     if not isinstance(parsed.get("trade_timing"), str) or parsed["trade_timing"] not in VALID_TRADE_TIMING:
         return None
 
-    parsed["confidence"] = confidence
-    return parsed
+    for field in ("reasoning", "invalidation_condition"):
+        if not isinstance(parsed.get(field), str):
+            return None
+    return {key: parsed[key] for key in ("bias", "confidence", "reasoning",
+                                         "invalidation_condition", "time_horizon", "trade_timing")}
 
 
 def evaluate_symbol(symbol, market, timeframe, events):
@@ -371,14 +375,16 @@ def evaluate_symbol(symbol, market, timeframe, events):
     raw = call_llm(prompt)
     parsed = parse_model_output(raw)
     event_ids = [e["id"] for e in events]
-
+    min_confidence = get_effective_settings()["min_confidence"]
+    insert_news_risk_evaluation(build_risk_evaluation(
+        symbol, market, timeframe, events, market_ctx, parsed, min_confidence
+    ))
 
     if parsed is None:
         logger.info(f"{symbol}: no usable AI output this cycle ({len(events)} events sent)")
         return event_ids, 0
 
     stored = 0
-    min_confidence = get_effective_settings()["min_confidence"]
     if market_ctx is not None and parsed["confidence"] >= min_confidence and parsed["bias"] != "neutral":
         # Link the signal to the most recent/highest-signal event in the
         # batch (macro events, if present, take priority as the likely driver).
