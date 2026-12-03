@@ -884,6 +884,28 @@ def mark_news_events_processed(event_ids):
         conn.commit()
 
 
+def insert_news_risk_evaluation(snapshot):
+    """Store first observed evidence idempotently; never authorize a trade."""
+    import json
+    sql = """
+        INSERT INTO news_risk_evaluations (
+            evaluation_key, symbol, market, timeframe, candle_close_ms,
+            evaluated_at, evidence, model_output, status
+        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        ON DUPLICATE KEY UPDATE evaluation_key = VALUES(evaluation_key)
+    """
+    conn = get_pool().get_connection()
+    with _owned_cursor(conn) as cur:
+        cur.execute(sql, (
+            snapshot["evaluation_key"], snapshot["symbol"], snapshot["market"],
+            snapshot["timeframe"], snapshot["candle_close_ms"], snapshot["evaluated_at"],
+            json.dumps(snapshot["evidence"], allow_nan=False),
+            json.dumps(snapshot["model_output"], allow_nan=False) if snapshot["model_output"] is not None else None,
+            snapshot["status"],
+        ))
+        conn.commit()
+
+
 def insert_news_ai_signal(signal):
     """
     signal: dict with keys news_event_id, symbol, market, timeframe, bias,
