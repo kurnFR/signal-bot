@@ -148,3 +148,29 @@ Reactions do not verify news claims, authorize execution, open paper positions,
 or send Telegram. Existing crypto watch-only execution gates are unchanged.
 Migration, database grants, data retention and runtime acceptance still require
 validation before deployment.
+
+
+### Optional Telegram Market Risk Watch
+
+The risk digest is independent of entry/exit alerts. It reuses the durable
+Telegram outbox as an operational event, with an hourly UTC deduplication key,
+a maximum of three distinct pairs and the newest 100 evaluations from the
+current hour and preceding 15 minutes (whichever interval is shorter).
+Only systemic headline candidates or observed price/volume shocks qualify.
+It is a sampled digest, not exhaustive or guaranteed immediate delivery.
+
+Both the News AI supervisor and outbox worker require
+`NEWS_RISK_TELEGRAM_ENABLED=1`; default is disabled. Existing outbox enqueue,
+environment and explicit saved Telegram authorization gates remain required.
+Queued risk digests expire five minutes after enqueue. At dispatch, disabled,
+unauthorized, expired or already-attempted risk events are dead-lettered.
+Risk digests get one transport attempt, including on confirmed rejection or
+ambiguous response; this trades delivery completeness for duplicate avoidance.
+The existing outbox retry policy for other events is unchanged.
+
+Messages distinguish unverified news, observed metrics and unknown actual
+liquidations, with no entry instructions or execution authorization. No new
+Telegram credentials, users, destinations or systemd services are required.
+A rollout must update the scheduler and dispatcher together and keep the new
+flag disabled until operator acceptance. The environment flag is not yet a
+Modern UI toggle. No production messages are sent by unit tests.
