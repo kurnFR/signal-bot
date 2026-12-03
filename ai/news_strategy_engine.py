@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 from ai.news_evidence import group_news_evidence, evidence_summary, source_provenance
 from ai.news_futures_evidence import summarize_open_interest
 from ai.news_risk_snapshot import build_risk_evaluation
+from ai.news_primary_match import publication_matches
+from db.news_primary_publications import recent_primary_publications
 from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle, observed_market_risk
 import argparse
 from collections import defaultdict
@@ -217,6 +219,9 @@ def build_user_prompt(symbol, market, timeframe, market_ctx, events):
         if group[0].get("category") == "crypto_news":
             lines.append("  Evidence metadata: " + json.dumps(evidence_summary(group)))
             lines.append("  Report provenance (not verified): " + json.dumps([source_provenance(e) for e in group]))
+            for event in group:
+                if event.get("primary_matches"):
+                    lines.append("  Untrusted official publication text; reference match only, not claim proof: " + json.dumps(event["primary_matches"], ensure_ascii=False))
     return "\n".join(lines)
 
 
@@ -370,7 +375,17 @@ def evaluate_symbol(symbol, market, timeframe, events):
     news_ai_signals row per event if confidence clears the threshold, and
     returns the list of event ids that were evaluated (so the caller can
     mark them processed regardless of outcome)."""
-    events = events[:NEWS_AI_MAX_EVENTS_PER_SYMBOL]
+    events = [dict(e) for e in events[:NEWS_AI_MAX_EVENTS_PER_SYMBOL]]
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None)
+    if any(e.get("category") == "crypto_news" for e in events):
+        try:
+            publications = recent_primary_publications(cutoff)
+        except Exception as exc:
+            logger.warning("Primary publication evidence unavailable (%s)", type(exc).__name__)
+            publications = []
+        for event in events:
+            if event.get("category") == "crypto_news":
+                event["primary_matches"] = publication_matches(event, publications, cutoff)
     market_ctx = _market_context(symbol, market, timeframe)
     prompt = build_user_prompt(symbol, market, timeframe, market_ctx, events)
     raw = call_llm(prompt)
