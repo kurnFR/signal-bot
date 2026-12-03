@@ -45,6 +45,7 @@ from config import (
 from db.db import (
     get_unprocessed_news_events, mark_news_events_processed, insert_news_ai_signal,
     fetch_ohlcv_with_features_df, get_active_paper_symbols, heartbeat,
+    fetch_settled_funding_events,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -127,6 +128,20 @@ def _group_relevant_events(events, base_currency):
     return relevant
 
 
+def _funding_context(symbol, as_of_ms):
+    """Read actual settlements only, as of the candle close; unknown on failure."""
+    try:
+        rows = fetch_settled_funding_events(symbol, as_of_ms - 12 * 3600000, as_of_ms)
+        if rows:
+            stamp, _, rate = rows[-1]
+            return {"settled_funding_rate": rate, "settled_funding_event_ms": stamp,
+                    "funding_age_seconds": (as_of_ms - stamp) / 1000}
+    except Exception as exc:
+        logger.warning("Funding evidence unavailable for %s: %s", symbol, exc)
+    return {"settled_funding_rate": None, "settled_funding_event_ms": None,
+            "funding_age_seconds": None}
+
+
 def _market_context(symbol, market, timeframe):
     try:
         df = fetch_ohlcv_with_features_df(symbol, market, timeframe, closed_only=True, limit=50)
@@ -141,7 +156,9 @@ def _market_context(symbol, market, timeframe):
         )
         if metrics is None:
             return None
-        return {**metrics, "last_close": float(latest["close"]), "atr": float(atr)}
+        as_of_ms = min(int(latest["close_time"]), int(time.time() * 1000))
+        funding = _funding_context(symbol, as_of_ms)
+        return {**metrics, **funding, "last_close": float(latest["close"]), "atr": float(atr)}
     except Exception as e:
         logger.warning(f"Could not fetch market context for {symbol}: {e}")
         return None
@@ -168,7 +185,12 @@ def build_user_prompt(symbol, market, timeframe, market_ctx, events):
             f"absolute_move_atr={market_ctx.get('absolute_move_atr')}, "
             f"relative_volume_20_median={market_ctx.get('relative_volume_20_median')}, "
             f"price_shock_candidate={market_ctx.get('price_shock_candidate')}, "
-            f"volume_shock_candidate={market_ctx.get('volume_shock_candidate')}"
+            f"volume_shock_candidate={market_ctx.get('volume_shock_candidate')}, "
+            f"settled_funding_rate={market_ctx.get('settled_funding_rate')}, "
+            f"settled_funding_event_ms={market_ctx.get('settled_funding_event_ms')}, "
+            f"funding_age_seconds={market_ctx.get('funding_age_seconds')}. "
+            "Funding is historical settlement evidence, not proof of liquidation; "
+            "open interest and actual liquidations unavailable."
         )
     else:
         lines.append("Current market context: unavailable")
