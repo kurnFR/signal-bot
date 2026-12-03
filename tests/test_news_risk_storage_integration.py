@@ -1,6 +1,6 @@
 """MariaDB persistence regression; use only the isolated test database."""
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 import pytest
 from db.db import get_pool, insert_news_risk_evaluation, get_recent_news_risk_evaluations
 
@@ -23,7 +23,7 @@ def test_risk_snapshot_roundtrip_and_idempotence():
                     "evidence": {"verification": "unverified", "market_context": None},
                     "model_output": None, "status": status}
         key = uuid.uuid4().hex * 2
-        first = snapshot(key, "watch_only")
+        first = {**snapshot(key, "watch_only"), "model_output": {"bias": "short"}}
         insert_news_risk_evaluation(first)
         insert_news_risk_evaluation({**first, "evidence": {"changed": True}})
         insert_news_risk_evaluation(snapshot(uuid.uuid4().hex * 2, "market_data_unavailable"))
@@ -42,6 +42,18 @@ def test_risk_snapshot_roundtrip_and_idempotence():
         store_reaction(evaluation_id, 1_800_000_001_000, {"status": "opposed"})
         result = get_recent_news_risk_evaluations(10, symbol, "watch_only")["evaluations"][0]
         assert result["reaction"] == reaction
+        from db.news_reactions import reaction_performance
+        before = datetime.fromtimestamp(1_800_000_000 - 1, timezone.utc)
+        after = datetime.fromtimestamp(1_800_000_000 + 1, timezone.utc)
+        pending = reaction_performance(90, symbol, "1h", now=before)["totals"]
+        assert pending["evaluations"] == 1 and pending["pending"] == 1
+        assert pending["directional_alignment_pct"] is None
+        report = reaction_performance(90, symbol, "1h", now=after)
+        assert report["totals"]["evaluations"] == 1
+        assert report["totals"]["aligned"] == 1
+        assert report["totals"]["directional_alignment_pct"] == 100
+        assert report["groups"][0]["symbol"] == symbol
+        assert report["execution_authorized"] is False
     finally:
         # Cleanup only on the disposable test database.
         with conn.cursor() as cur:
