@@ -1,9 +1,9 @@
 """Opt-in hourly risk digest using the existing durable Telegram outbox."""
 import logging
-import os
 import time
 from db.db import get_news_risk_digest_candidates, heartbeat
 from db.service_control import pause_gate
+from db.news_risk_delivery import risk_delivery_enabled, risk_delivery_ceiling_open
 from notifications.news_risk_digest import format_risk_digest
 from notifications.telegram_notifier import is_telegram_delivery_authorized
 from paper.outbox_store import OutboxConfig, OutboxStore
@@ -13,10 +13,10 @@ FLAG = "NEWS_RISK_TELEGRAM_ENABLED"
 FRESH_SECONDS = 900
 
 def enabled():
-    return os.getenv(FLAG, "").strip() == "1"
+    return risk_delivery_ceiling_open()
 
 def queue_risk_digest(database, now):
-    if not enabled() or not is_telegram_delivery_authorized(require_explicit_setting=True):
+    if not enabled() or not risk_delivery_enabled() or not is_telegram_delivery_authorized(require_explicit_setting=True):
         return False
     hour = int(now) // 3600
     start = max(hour * 3600, now - FRESH_SECONDS)
