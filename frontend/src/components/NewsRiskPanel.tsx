@@ -5,6 +5,7 @@ type RiskRow = {
   id: number; symbol: string; market: string; timeframe: string; status: string;
   evaluated_at: string; candle_close_ms: number | null;
   evidence: Record<string, unknown>; model_output: Record<string, unknown> | null;
+  reaction?: Record<string, unknown> | null;
 };
 type Page = { evaluations: RiskRow[]; next_before_id: number | null };
 const statuses = ["watch_only", "market_data_unavailable", "model_output_unavailable", "no_directional_signal", "model_candidate"];
@@ -15,6 +16,7 @@ function parsePage(value: unknown): Page {
       !value.evaluations.every(row => record(row) && typeof row.id === "number" && Number.isSafeInteger(row.id) && row.id > 0 &&
         ["symbol", "market", "timeframe", "status", "evaluated_at"].every(k => typeof row[k] === "string") &&
         record(row.evidence) && (row.model_output === null || record(row.model_output)) &&
+        (row.reaction === undefined || row.reaction === null || record(row.reaction)) &&
         (row.candle_close_ms === null || (typeof row.candle_close_ms === "number" && Number.isFinite(row.candle_close_ms))))) {
     throw new Error("Invalid risk evaluation response");
   }
@@ -87,6 +89,8 @@ export function NewsRiskPanel() {
           ].map(([name, value]) => <article className="metric-card" key={name}><div className="metric-top">{name}</div><div className="metric-value">{value}</div></article>)}
         </div>
         <p>Actual liquidations: Unknown. Estimated heatmaps are not executed liquidation evidence.</p>
+        <p>Post-evaluation reaction: {row.reaction ? label(row.reaction.status) : "Not observed"}. {row.reaction && <>Direction: {label(row.reaction.direction)} · Return: {metric(row.reaction.return_pct, "%")} · Move: {metric(row.reaction.move_atr, " ATR")}</>}</p>
+        <p>Reaction evidence is observational only; it does not verify a news claim or authorize execution.</p>
         <p>AI bias: {label(row.model_output?.bias)} · Confidence: {metric(row.model_output?.confidence)}</p>
         <p>{typeof row.model_output?.reasoning === "string" ? row.model_output.reasoning : "No model reasoning available."}</p>
         <ul>{sources.map((source, i) => <li key={i}>{typeof source.headline === "string" ? source.headline : "Unknown headline"} — {label(source.source)}</li>)}</ul>
