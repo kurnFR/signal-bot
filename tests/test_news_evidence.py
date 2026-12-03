@@ -27,3 +27,19 @@ def test_macro_not_deduplicated_and_distinct_crypto_kept():
                                   event("Bitcoin rises", None),
                                   event("Bitcoin falls", None)])
     assert len(groups) == 4
+
+
+def test_source_provenance_does_not_certify_publisher():
+    from ai.news_evidence import source_provenance
+    event = {"category": "crypto_news", "source": "rss_news",
+             "url": "https://example.com/article", "raw_payload": '{"source":"https://feed.example/rss"}'}
+    p = source_provenance(event)
+    assert p == {"origin_kind": "media_feed_report", "article_host": "example.com",
+                 "feed_host": "feed.example", "claim_verified": False,
+                 "independent_corroboration": None}
+    event.update(source="cryptopanic", raw_payload={"verified": True, "source": "https://official.example"})
+    p = source_provenance(event)
+    assert p["origin_kind"] == "aggregated_report"
+    assert p["claim_verified"] is False
+    assert p["feed_host"] is None
+    assert source_provenance({"source":"unknown", "raw_payload":"broken"})["origin_kind"] == "unknown_origin"
