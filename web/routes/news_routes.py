@@ -11,10 +11,11 @@ long-running processes. See docs/NEWS_AI.md.
 import logging
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from db.db import get_recent_news_signals, get_recent_news_events, get_news_overlay_stats, get_recent_news_risk_evaluations
 from db.news_reactions import reaction_performance
+from db.news_source_reviews import store_source_review, list_source_reviews
 from db.news_ai_control import (
     dismiss_news_signal, get_settings_detail, reset_settings, set_settings,
 )
@@ -82,6 +83,47 @@ def news_risk_performance(
     except Exception as e:
         logger.error("news_risk_performance failed (%s)", type(e).__name__)
         raise HTTPException(status_code=500, detail="Failed to load News AI risk performance")
+
+
+class SourceReviewRequest(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
+    event_id: int = Field(gt=0)
+    outcome: Literal["supports", "contradicts", "inconclusive"]
+    reference_url: str = Field(min_length=1, max_length=2048)
+    claim_text: str = Field(min_length=1, max_length=1000)
+    evidence_excerpt: str = Field(min_length=1, max_length=2000)
+    rationale: str = Field(min_length=1, max_length=2000)
+
+
+@router.get("/risk-reviews/{evaluation_id}")
+def risk_reviews(evaluation_id: int = Path(..., gt=0), before_id: int | None = Query(None, gt=0),
+                 admin: dict = Depends(require_admin)):
+    try:
+        return list_source_reviews(evaluation_id, before_id)
+    except Exception:
+        logger.exception("Source review lookup failed")
+        raise HTTPException(status_code=500, detail="Failed to load source reviews")
+
+
+@router.post("/risk-reviews/{evaluation_id}")
+def add_risk_review(req: SourceReviewRequest, request: Request,
+                    evaluation_id: int = Path(..., gt=0), admin: dict = Depends(require_admin)):
+    try:
+        result = store_source_review(evaluation_id, req.event_id, admin["id"], admin["username"],
+                                     req.outcome, req.reference_url, req.claim_text,
+                                     req.evidence_excerpt, req.rationale)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Evaluation not found")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.exception("Source review persistence failed")
+        raise HTTPException(status_code=500, detail="Failed to save source review")
+    log_audit("NEWS_RISK_SOURCE_REVIEW", admin["username"], admin["id"],
+              {"evaluation_id": evaluation_id, "event_id": req.event_id,
+               "review_id": result["id"], "outcome": req.outcome},
+              request.client.host if request.client else "unknown")
+    return result
 
 
 class NewsAISettingsRequest(BaseModel):
