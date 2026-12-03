@@ -78,11 +78,20 @@ and fallback descriptions where they conflict.
 - The existing settled funding history is read using a bounded 12-hour lookback
   ending at the latest closed candle's close time. Missing/failed queries are
   unknown, not zero. Historical settlement does not establish liquidation or OI.
+- Open interest reuses the existing `open_interest` table via a bounded read-only
+  70-minute query ending at the closed candle timestamp. The latest observation
+  must be at most five minutes old; the baseline must be at or up to five minutes
+  before one hour earlier. Changes use base/contract units, not quote notional.
+  Missing, stale or invalid evidence is unknown. This is an initial tolerance,
+  not a calibrated strategy parameter. Database event timestamps do not establish
+  historical ingestion availability; full replay needs point-in-time archives.
+- Actual liquidation data remains unavailable: the legacy WebSocket collector is
+  deprecated. Estimated heatmaps must not be substituted for executed liquidations.
 - Macro release timestamp, actual value and freshness are checked independently
   of model timing. Reaction-dependent signals remain blocked; inactive technical
   configurations no longer receive default capital.
 - Existing data is not a point-in-time historical news archive. Full replay,
-  independent source verification, OI, liquidation, ETF and whale collectors,
+  independent source verification, live OI coverage validation, liquidation, ETF and whale collectors,
   durable risk evidence and risk-alert UI/Telegram remain outstanding.
 
 Do not deploy or enable real-money trading as part of this change.
