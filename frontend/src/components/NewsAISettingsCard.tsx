@@ -103,6 +103,13 @@ export function NewsAISettingsCard({ isAdmin }: { isAdmin: boolean }) {
             </button>
           </div>
         ))}
+        {settings?.risk_telegram_enabled !== undefined && <div className="screener-control-field">
+          <label><input type="checkbox" checked={settings.risk_telegram_enabled === 1} disabled={busy}
+            onChange={event => { const value = event.target.checked ? 1 : 0;
+              void apply(() => updateNewsAISettings({ risk_telegram_enabled: value }), "Risk alert preference saved."); }} />
+            Telegram Market Risk Watch</label>
+          <small>Observation-only alerts. Server and global Telegram delivery authorization are still required.</small>
+        </div>}
         <div className="screener-control-field">
           <button type="submit" className="button button-primary" disabled={busy || !settings}>Save guardrails</button>{" "}
           <button type="button" className="button button-secondary" disabled={busy || settings?.source !== "override"}
