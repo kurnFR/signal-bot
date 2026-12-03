@@ -45,7 +45,7 @@ from db.news_ai_control import get_effective_settings
 import argparse
 import math
 from datetime import datetime, timezone
-from ai.news_risk import fresh_closed_candle, fresh_news, risk_categories, observed_market_risk
+from ai.news_risk import fresh_closed_candle, fresh_news, risk_categories, observed_market_risk, utc_timestamp
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import (
@@ -70,32 +70,11 @@ assert STRATEGY_NAME in OVERLAY_STRATEGIES  # keep paper/engine.py and this modu
 
 
 def _pending_on_release(signal, event):
-    """True if this signal should wait -- it's tied to a scheduled macro
-    event that hasn't actually released yet."""
-    if signal.get("trade_timing") != "wait_for_reaction":
+    """Never treat a future scheduled release as an entry, regardless of AI timing."""
+    if not event or event.get("category") != "macro_calendar":
         return False
-    if not event:
-        return False
-    if event.get("category") != "macro_calendar":
-        return False
-    # Some free calendar feeds never populate actual_value. Once the scheduled
-    # time has passed, the event is no longer a pre-release signal even if the
-    # provider has not supplied the actual figure yet.
-    if event.get("actual_value"):
-        return False
-    scheduled_at = event.get("scheduled_at")
-    if not scheduled_at:
-        return False
-    try:
-        from datetime import datetime, timezone
-        if isinstance(scheduled_at, str):
-            scheduled_at = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
-        if scheduled_at.tzinfo is None:
-            scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
-        return scheduled_at > datetime.now(timezone.utc)
-    except (TypeError, ValueError):
-        # Fail closed when a provider gives an unusable timestamp.
-        return True
+    scheduled = utc_timestamp(event.get("scheduled_at"))
+    return scheduled is None or scheduled > datetime.now(timezone.utc)
 
 
 def _has_open_technical_position(symbol, market, timeframe):
@@ -188,11 +167,20 @@ def process_signal(signal):
         # No deterministic post-news confirmation exists yet. Never treat a watch as an entry.
         mark_news_signal_acted(signal["id"], skip_reason="reaction_confirmation_unavailable")
         return False
+    if event.get("category") == "macro_calendar" and utc_timestamp(event.get("scheduled_at")) is None:
+        mark_news_signal_acted(signal["id"], skip_reason="invalid_macro_timestamp")
+        return False
     if _pending_on_release(signal, event):
         logger.info(f"{symbol}: signal #{signal['id']} waiting on scheduled release, retrying later")
         release_news_signal_claim(signal["id"])
         return False  # deliberately not marked acted -- retry next cycle
 
+    if event.get("category") == "macro_calendar":
+        scheduled = utc_timestamp(event.get("scheduled_at"))
+        actual = event.get("actual_value")
+        if not fresh_news({"published_at": scheduled}, datetime.now(timezone.utc)) or actual is None or not str(actual).strip():
+            mark_news_signal_acted(signal["id"], skip_reason="macro_release_unverified_or_stale")
+            return False
     if signal.get("trade_timing") == "wait_for_reaction":
         # A released macro event alone is not a confirmed market reaction.
         mark_news_signal_acted(signal["id"], skip_reason="reaction_confirmation_unavailable")
