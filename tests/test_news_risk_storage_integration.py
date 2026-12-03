@@ -35,6 +35,13 @@ def test_risk_snapshot_roundtrip_and_idempotence():
         assert older["evaluations"][0]["evidence"] == first["evidence"]
         assert older["evaluations"][0]["evaluated_at"].endswith("+00:00")
         assert get_recent_news_risk_evaluations(10, symbol, "watch_only")["evaluations"] == older["evaluations"]
+        from db.news_reactions import store_reaction
+        evaluation_id = older["evaluations"][0]["id"]
+        reaction = {"status": "aligned", "direction": "down", "execution_authorized": False}
+        store_reaction(evaluation_id, 1_800_000_000_000, reaction)
+        store_reaction(evaluation_id, 1_800_000_001_000, {"status": "opposed"})
+        result = get_recent_news_risk_evaluations(10, symbol, "watch_only")["evaluations"][0]
+        assert result["reaction"] == reaction
     finally:
         # Cleanup only on the disposable test database.
         with conn.cursor() as cur:
