@@ -1,0 +1,45 @@
+"""MariaDB persistence regression; use only the isolated test database."""
+import uuid
+from datetime import datetime
+import pytest
+from db.db import get_pool, insert_news_risk_evaluation, get_recent_news_risk_evaluations
+
+def test_risk_snapshot_roundtrip_and_idempotence():
+    # Inspect the actual selected database, not a caller's claimed environment.
+    try:
+        conn = get_pool().get_connection()
+    except Exception:
+        pytest.skip("MariaDB unavailable")
+    symbol = "ZZRISK" + uuid.uuid4().hex[:10].upper()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT DATABASE()")
+            if cur.fetchone()[0] != "signal_bot_test":
+                pytest.skip("Requires isolated signal_bot_test database")
+        def snapshot(key, status):
+            return {"evaluation_key": key, "symbol": symbol, "market": "spot",
+                    "timeframe": "1h", "candle_close_ms": None,
+                    "evaluated_at": datetime(2026, 12, 3, 12),
+                    "evidence": {"verification": "unverified", "market_context": None},
+                    "model_output": None, "status": status}
+        key = uuid.uuid4().hex * 2
+        first = snapshot(key, "watch_only")
+        insert_news_risk_evaluation(first)
+        insert_news_risk_evaluation({**first, "evidence": {"changed": True}})
+        insert_news_risk_evaluation(snapshot(uuid.uuid4().hex * 2, "market_data_unavailable"))
+        page = get_recent_news_risk_evaluations(1, symbol)
+        assert len(page["evaluations"]) == 1
+        assert page["next_before_id"] == page["evaluations"][0]["id"]
+        older = get_recent_news_risk_evaluations(1, symbol, before_id=page["next_before_id"])
+        assert older["next_before_id"] is None
+        assert older["evaluations"][0]["evidence"] == first["evidence"]
+        assert older["evaluations"][0]["evaluated_at"].endswith("+00:00")
+        assert get_recent_news_risk_evaluations(10, symbol, "watch_only")["evaluations"] == older["evaluations"]
+    finally:
+        # Cleanup only on the disposable test database.
+        with conn.cursor() as cur:
+            cur.execute("SELECT DATABASE()")
+            if cur.fetchone()[0] == "signal_bot_test":
+                cur.execute("DELETE FROM news_risk_evaluations WHERE symbol = %s", (symbol,))
+                conn.commit()
+        conn.close()
