@@ -27,7 +27,7 @@ from db.news_ai_control import get_effective_settings
 import json
 import math
 from datetime import datetime, timezone
-from ai.news_risk import fresh_news, relevant_crypto, risk_categories
+from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle
 import argparse
 from collections import defaultdict
 
@@ -132,6 +132,8 @@ def _market_context(symbol, market, timeframe):
         if df is None or len(df) < 5:
             return None
         latest = df.iloc[-1]
+        if not fresh_closed_candle(latest.get("open_time"), timeframe, time.time() * 1000):
+            return None
         atr = latest.get("atr")
         close = float(latest["close"])
         previous = float(df.iloc[-2]["close"])
