@@ -43,3 +43,31 @@ def group_news_evidence(events):
 def evidence_summary(group):
     hosts = sorted({key[0] for e in group if (key := article_key(e.get("url")))})
     return {"reports": len(group), "article_hosts": hosts, "verification": "unverified"}
+
+
+def source_provenance(event):
+    """Describe transport and claimed publisher; never certify a claim or domain."""
+    import json
+    raw = event.get("raw_payload")
+    if isinstance(raw, (str, bytes)):
+        try:
+            raw = json.loads(raw)
+        except (TypeError, ValueError):
+            raw = None
+    raw = raw if isinstance(raw, dict) else {}
+    source = event.get("source")
+    key = article_key(event.get("url"))
+    host = key[0] if key else None
+    if source == "cryptopanic":
+        kind = "aggregated_report"
+    elif source == "rss_news":
+        kind = "media_feed_report"
+    elif event.get("category") == "macro_calendar":
+        kind = "calendar_provider_report"
+    else:
+        kind = "unknown_origin"
+    feed = raw.get("source") if source == "rss_news" else None
+    feed_key = article_key(feed) if isinstance(feed, str) else None
+    return {"origin_kind": kind, "article_host": host,
+            "feed_host": feed_key[0] if feed_key else None,
+            "claim_verified": False, "independent_corroboration": None}
