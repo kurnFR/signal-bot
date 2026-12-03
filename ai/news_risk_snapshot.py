@@ -41,5 +41,6 @@ def build_risk_evaluation(symbol, market, timeframe, events, context, parsed, mi
             "candle_close_ms": candle_close, "evaluated_at": now.replace(tzinfo=None),
             "evidence": {"event_ids": ids, "sources": sources, "market_context": context,
                          "min_confidence": min_confidence, "actual_liquidations": None,
+                         "liquidation_evidence": context.get("liquidation_evidence") if context else None,
                          "verification": "unverified" if crypto else "not_assessed"},
             "model_output": parsed, "status": status}
