@@ -27,6 +27,7 @@ from db.news_ai_control import get_effective_settings
 import json
 import math
 from datetime import datetime, timezone
+from ai.news_evidence import group_news_evidence, evidence_summary
 from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle, observed_market_risk
 import argparse
 from collections import defaultdict
@@ -171,8 +172,12 @@ def build_user_prompt(symbol, market, timeframe, market_ctx, events):
         )
     else:
         lines.append("Current market context: unavailable")
-    lines.append(f"\n{len(events)} relevant event(s):")
-    lines.extend(_format_event_for_prompt(e) for e in events)
+    groups = group_news_evidence(events)
+    lines.append(f"\n{len(groups)} distinct report group(s); duplicate counts and domains do not establish independent verification:")
+    for group in groups:
+        lines.append(_format_event_for_prompt(group[0]))
+        if group[0].get("category") == "crypto_news":
+            lines.append("  Evidence metadata: " + json.dumps(evidence_summary(group)))
     return "\n".join(lines)
 
 
@@ -283,7 +288,7 @@ def parse_model_output(text):
     model wrapping output in a fenced code block despite instructions not
     to. Returns None (not a raised exception) on anything malformed --
     a malformed AI response should never take down the poll loop."""
-    if not text:
+    if not isinstance(text, str) or not text.strip():
         return None
     cleaned = text.strip()
     if cleaned.startswith("```"):
@@ -352,7 +357,7 @@ def evaluate_symbol(symbol, market, timeframe, events):
             "reasoning": parsed.get("reasoning"),
             "invalidation_condition": parsed.get("invalidation_condition"),
             "time_horizon": parsed.get("time_horizon"),
-            "trade_timing": ("wait_for_reaction" if market_ctx.get("price_shock_candidate") or market_ctx.get("volume_shock_candidate") or any(risk_categories(e.get("headline")) for e in events) else parsed.get("trade_timing")),
+            "trade_timing": ("wait_for_reaction" if market_ctx.get("price_shock_candidate") or market_ctx.get("volume_shock_candidate") or any(e.get("category") == "crypto_news" for e in events) else parsed.get("trade_timing")),
         })
         stored = 1
         logger.info(
