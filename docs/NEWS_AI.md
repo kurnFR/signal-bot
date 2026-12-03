@@ -124,3 +124,27 @@ source and market evidence. Unavailable metrics are displayed as Unknown;
 timestamps are rendered in WIB. A failed risk-history request does not replace
 the existing News AI operational summary. No verification override or trading
 action is exposed by this panel.
+
+
+### Post-evaluation reaction observer (migration 043)
+
+The News AI supervisor includes an observation-only worker using the existing
+pause control. Each eligible watch is evaluated against the first three fully
+closed contiguous candles starting at or after the evaluation timestamp.
+The worker waits four timeframe durations plus bounded ingestion grace (the
+smaller of 120 seconds or a quarter of the timeframe). It measures return and
+signed movement in units of the original snapshot ATR; a move of at least one
+ATR is material. These initial thresholds are not calibrated.
+
+Terminal outcomes are aligned, opposed, direction_observed, no_material_move,
+or insufficient_data. Missing candles, invalid ATR or incomplete windows never
+establish alignment. Supported timeframes are 1m, 5m and configured TIMEFRAMES.
+Each evaluation gets at most one stored reaction; repeated writes retain the
+first outcome. Reactions can be retrospective if the worker was offline; this
+is not proof that the data was available at the historical decision time.
+
+The authenticated risk-history API and Modern UI show stored observations.
+Reactions do not verify news claims, authorize execution, open paper positions,
+or send Telegram. Existing crypto watch-only execution gates are unchanged.
+Migration, database grants, data retention and runtime acceptance still require
+validation before deployment.
