@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 MIN_CONFIDENCE_FLOOR = 50      # below this the LLM output is too noisy to trade
 MAX_TRADES_PER_DAY_CEILING = 20
 RUNTIME_BOUNDS = {
+    "risk_telegram_enabled": (0, 1, int),
     "min_confidence": (MIN_CONFIDENCE_FLOOR, 100, int),
     "max_trades_per_day": (0, MAX_TRADES_PER_DAY_CEILING, int),
     "stop_atr_mult": (0.5, 5, float),
@@ -34,6 +35,7 @@ def _defaults() -> Dict[str, int | float]:
     import config
 
     return {
+        "risk_telegram_enabled": 0,
         "min_confidence": config.NEWS_AI_MIN_CONFIDENCE,
         "max_trades_per_day": config.NEWS_AI_MAX_TRADES_PER_DAY,
         "stop_atr_mult": config.NEWS_AI_STOP_ATR_MULT,
