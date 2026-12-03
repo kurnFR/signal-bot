@@ -1,0 +1,48 @@
+from unittest.mock import Mock
+from notifications.news_risk_digest import format_risk_digest
+from notifications import news_risk_scheduler as scheduler
+
+def row(symbol="BTCUSDT", shock=True):
+    return {"symbol": symbol, "market": "futures", "timeframe": "1h",
+            "evidence": {"market_context": {"price_shock_candidate": shock, "return_1_candle_pct": -4.2},
+                         "sources": [{"headline": "<script>untrusted</script>", "risk_candidates": []}]},
+            "model_output": {"bias": "short", "confidence": 90}}
+
+def test_digest_is_html_safe_observation_only_and_bounded():
+    text = format_risk_digest([row(), row(), row("ETHUSDT"), row("SOLUSDT"), row("XRPUSDT")])
+    assert text.count("BTCUSDT") == 1
+    assert "XRPUSDT" not in text
+    assert "&lt;script&gt;untrusted&lt;/script&gt;" in text
+    assert "<script>" not in text
+    assert "Execution: NOT AUTHORIZED" in text
+    assert "Actual liquidation: Unknown" in text
+    assert format_risk_digest([row(shock=False)]) is None
+
+def test_scheduler_disabled_by_default_and_explicit_gate(monkeypatch):
+    monkeypatch.delenv(scheduler.FLAG, raising=False)
+    fetch = Mock(return_value=[row()])
+    monkeypatch.setattr(scheduler, "get_news_risk_digest_candidates", fetch)
+    db = Mock()
+    assert scheduler.queue_risk_digest(db, 3700) is False
+    monkeypatch.setenv(scheduler.FLAG, "1")
+    monkeypatch.setattr(scheduler, "is_telegram_delivery_authorized", Mock(return_value=False))
+    assert scheduler.queue_risk_digest(db, 3700) is False
+    fetch.assert_not_called()
+    db.enqueue_telegram_outbox_event.assert_not_called()
+
+def test_scheduler_uses_hourly_durable_key_and_fresh_input(monkeypatch):
+    monkeypatch.setenv(scheduler.FLAG, "1")
+    auth = Mock(return_value=True)
+    fetch = Mock(return_value=[row()])
+    monkeypatch.setattr(scheduler, "is_telegram_delivery_authorized", auth)
+    monkeypatch.setattr(scheduler, "get_news_risk_digest_candidates", fetch)
+    db = Mock()
+    db.enqueue_telegram_outbox_event.return_value = True
+    assert scheduler.queue_risk_digest(db, 3700) is True
+    auth.assert_called_once_with(require_explicit_setting=True)
+    fetch.assert_called_once_with(3600000, 3700000)
+    kwargs = db.enqueue_telegram_outbox_event.call_args.kwargs
+    assert kwargs["event_key"] == "news-risk-digest:1"
+    assert kwargs["event_type"] == "operational"
+    assert kwargs["deduplicate"] is True
+    assert kwargs["payload"]["news_risk_expires_at"] == 4000
