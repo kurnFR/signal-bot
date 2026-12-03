@@ -78,8 +78,8 @@ describe("SettingsPanel", () => {
   it("saves Telegram credentials as JSON (regression: a text/plain body made FastAPI answer 422)", async () => {
     window.localStorage.setItem("token", "admin-session");
     const puts: Array<{ contentType: string | null; body: unknown }> = [];
-    let resolveInitialStatus!: (response: Response) => void;
-    const initialStatus = new Promise<Response>(resolve => { resolveInitialStatus = resolve; });
+    let resolveRefreshStatus!: (response: Response) => void;
+    const refreshStatus = new Promise<Response>(resolve => { resolveRefreshStatus = resolve; });
     let statusCalls = 0;
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input), "http://localhost").pathname;
@@ -96,7 +96,7 @@ describe("SettingsPanel", () => {
         return json({ status: "ok" });
       }
       if (path === "/api/settings/status") return json({ database: { status: "ok", tables: {} }, heartbeats: [], binance: {}, system: {} });
-      if (path === "/api/telegram/status") return statusCalls++ === 0 ? initialStatus : json({ configured: true, deliveryAuthorized: true, delivery_authorized: true, chatId: "1487656060", hasToken: true });
+      if (path === "/api/telegram/status") return statusCalls++ === 0 ? json({ configured: true, deliveryAuthorized: false, delivery_authorized: false, chatId: "-100123456789", hasToken: true }) : refreshStatus;
       if (path.startsWith("/api/auth/audit-logs")) return json({ items: [] });
       if (path === "/api/settings/services") return json({ services: [] });
       if (path === "/api/users") return json({ users: [] });
@@ -105,17 +105,25 @@ describe("SettingsPanel", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<SettingsPanel theme="dark" onToggleTheme={() => undefined} username="admin01" role="admin" />);
 
-    fireEvent.change(await screen.findByPlaceholderText("e.g. 1487656060"), { target: { value: " 1487656060 " } });
+    const field = await screen.findByPlaceholderText("e.g. 1487656060");
+    await waitFor(() => expect(field).toHaveValue("-100123456789"));
+    fireEvent.change(field, { target: { value: " 1487656060 " } });
     fireEvent.click(screen.getByLabelText("Authorize Telegram message delivery"));
-    resolveInitialStatus(new Response(JSON.stringify({configured: true, deliveryAuthorized: false, delivery_authorized: false, chatId: "-100123456789", hasToken: true}), {headers: {"content-type": "application/json"}}));
-    expect(await screen.findByText("-100123456789")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("e.g. 1487656060")).toHaveValue(" 1487656060 ");
-    expect(screen.getByLabelText("Authorize Telegram message delivery")).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Save to Database" }));
 
     expect(await screen.findByText("Telegram credentials saved to encrypted database storage.")).toBeInTheDocument();
     expect(screen.queryByText(/valid dictionary or object/)).not.toBeInTheDocument();
     expect(puts).toEqual([{ contentType: "application/json", body: { chat_id: "1487656060", delivery_authorized: true } }]);
+    await waitFor(() => expect(statusCalls).toBe(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save to Database" })).toBeEnabled());
+
+    // The existing form remains visible during the post-save status refresh.
+    fireEvent.change(screen.getByPlaceholderText("e.g. 1487656060"), { target: { value: " 987654321 " } });
+    fireEvent.click(screen.getByLabelText("Authorize Telegram message delivery"));
+    resolveRefreshStatus(new Response(JSON.stringify({configured: true, deliveryAuthorized: true, delivery_authorized: true, chatId: "1487656060", hasToken: true}), {headers: {"content-type": "application/json"}}));
+    await waitFor(() => expect(screen.queryByText("Loading Telegram status…")).not.toBeInTheDocument());
+    expect(screen.getByPlaceholderText("e.g. 1487656060")).toHaveValue(" 987654321 ");
+    expect(screen.getByLabelText("Authorize Telegram message delivery")).not.toBeChecked();
   });
 
   it("does not fetch Telegram status or expose user management to non-admin roles", () => {
