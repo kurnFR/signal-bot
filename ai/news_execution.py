@@ -43,6 +43,9 @@ import time
 from db.service_control import pause_gate
 from db.news_ai_control import get_effective_settings
 import argparse
+import math
+from datetime import datetime, timezone
+from ai.news_risk import fresh_closed_candle, fresh_news
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import (
@@ -115,12 +118,16 @@ def _compute_trade(symbol, market, timeframe, bias, time_horizon):
     if df is None or len(df) < 5:
         return None
     latest = df.iloc[-1]
+    if not fresh_closed_candle(latest.get("open_time"), timeframe, time.time() * 1000):
+        return None
     atr = latest.get("atr")
     if atr is None or atr != atr or float(atr) <= 0:  # NaN/zero check
         return None
     atr = float(atr)
     entry_price = float(latest["close"])
     candle_open_time = int(latest["open_time"])
+    if not all(math.isfinite(v) and v > 0 for v in (atr, entry_price)):
+        return None
     direction = "LONG" if bias == "long" else "SHORT"
     settings = get_effective_settings()
     r_mult = settings.get(f"tp_r_{time_horizon}", NEWS_AI_DEFAULT_TP_R_MULTIPLE)
@@ -162,6 +169,19 @@ def process_signal(signal):
         return False
 
     event = get_news_event(signal["news_event_id"]) if signal.get("news_event_id") else None
+    if not event or (event.get("category") == "crypto_news" and not fresh_news(event, datetime.now(timezone.utc))):
+        mark_news_signal_acted(signal["id"], skip_reason="missing_or_stale_news_event")
+        return False
+    if signal.get("bias") not in {"long", "short"}:
+        mark_news_signal_acted(signal["id"], skip_reason="invalid_bias")
+        return False
+    if signal.get("trade_timing") not in {"trade_immediately", "wait_for_reaction"}:
+        mark_news_signal_acted(signal["id"], skip_reason="invalid_trade_timing")
+        return False
+    if signal.get("trade_timing") == "wait_for_reaction" and (not event or event.get("category") != "macro_calendar"):
+        # No deterministic post-news confirmation exists yet. Never treat a watch as an entry.
+        mark_news_signal_acted(signal["id"], skip_reason="reaction_confirmation_unavailable")
+        return False
     if _pending_on_release(signal, event):
         logger.info(f"{symbol}: signal #{signal['id']} waiting on scheduled release, retrying later")
         release_news_signal_claim(signal["id"])
@@ -196,11 +216,8 @@ def process_signal(signal):
         allocated_capital = technical_cfg["allocated_capital"]
         risk_per_trade_pct = technical_cfg["risk_per_trade_pct"]
     else:
-        # Shouldn't normally happen -- Phase 2 only evaluates symbols with
-        # an active technical config -- but fail safe with a conservative
-        # default rather than crashing if one was deactivated in between.
-        logger.warning(f"{symbol}: no active technical paper_config found to mirror capital from; using conservative default")
-        allocated_capital, risk_per_trade_pct = 1000.0, 0.5
+        mark_news_signal_acted(signal["id"], skip_reason="inactive_technical_config")
+        return False
 
     ensure_overlay_paper_config(symbol, market, timeframe, STRATEGY_NAME, allocated_capital, risk_per_trade_pct)
     cfg = {
