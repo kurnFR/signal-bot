@@ -79,3 +79,17 @@ describe("NewsAISettingsCard", () => {
     await waitFor(() => expect(m.resetNewsAISettings).toHaveBeenCalled());
   });
 });
+
+
+it("requires admin interaction to persist risk alert opt-in", async () => {
+  m.fetchNewsAISettings.mockResolvedValueOnce(settings({risk_telegram_enabled: 0}))
+    .mockResolvedValueOnce(settings({risk_telegram_enabled: 1, source: "override"}));
+  m.updateNewsAISettings.mockResolvedValue(undefined);
+  render(<NewsAISettingsCard isAdmin />);
+  const toggle = await screen.findByRole("checkbox", {name: /Telegram Market Risk Watch/});
+  expect(toggle).not.toBeChecked();
+  expect(m.updateNewsAISettings).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(m.updateNewsAISettings).toHaveBeenCalledWith({risk_telegram_enabled: 1}));
+  await waitFor(() => expect(toggle).toBeChecked());
+});
