@@ -98,12 +98,18 @@ def test_trade_uses_effective_stop_and_target(monkeypatch):
     import pandas as pd
     from ai import news_execution
 
-    frame = pd.DataFrame([{"atr": 2, "close": 100, "open_time": 1000}] * 5)
+    now_ms = 1_800_000_000_000
+    monkeypatch.setattr(news_execution.time, "time", lambda: now_ms / 1000)
+    frame = pd.DataFrame([{"atr": 2, "close": 100, "open_time": now_ms - i * 3_600_000}
+                          for i in range(5, 0, -1)])
     monkeypatch.setattr(news_execution, "fetch_ohlcv_with_features_df", lambda *args, **kwargs: frame)
     monkeypatch.setattr(news_execution, "get_effective_settings", lambda: {"stop_atr_mult": 2.5, "tp_r_scalp": 4})
     trade = news_execution._compute_trade("BTCUSDT", "spot", "1h", "long", "scalp")
     assert trade["stop_loss"] == 95
     assert trade["take_profit"] == 120
+    # Keep the same price/ATR inputs but make the entire candle series stale.
+    frame["open_time"] -= 3 * 3_600_000
+    assert news_execution._compute_trade("BTCUSDT", "spot", "1h", "long", "scalp") is None
 
 
 @db_required
