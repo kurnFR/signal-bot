@@ -25,6 +25,7 @@ import time
 from db.service_control import pause_gate
 from db.news_ai_control import get_effective_settings
 import json
+import math
 import argparse
 from collections import defaultdict
 
@@ -130,8 +131,15 @@ def _market_context(symbol, market, timeframe):
             return None
         latest = df.iloc[-1]
         atr = latest.get("atr")
+        close = float(latest["close"])
+        previous = float(df.iloc[-2]["close"])
+        earlier = float(df.iloc[-5]["close"])
+        if not all(math.isfinite(v) and v > 0 for v in (close, previous, earlier)):
+            return None
         return {
-            "last_close": float(latest["close"]),
+            "return_1_candle_pct": 100 * (close / previous - 1),
+            "return_4_candles_pct": 100 * (close / earlier - 1),
+            "last_close": close,
             "atr": float(atr) if atr is not None and atr == atr else None,  # NaN check
         }
     except Exception as e:
@@ -154,7 +162,9 @@ def build_user_prompt(symbol, market, timeframe, market_ctx, events):
     if market_ctx:
         lines.append(
             f"Current context: last_close={market_ctx['last_close']}, "
-            f"ATR={market_ctx['atr']}"
+            f"ATR={market_ctx['atr']}, "
+            f"return_1_candle_pct={market_ctx.get('return_1_candle_pct')}, "
+            f"return_4_candles_pct={market_ctx.get('return_4_candles_pct')}"
         )
     else:
         lines.append("Current market context: unavailable")
@@ -284,6 +294,8 @@ def parse_model_output(text):
         logger.warning(f"Could not parse model output as JSON: {text[:200]}")
         return None
 
+    if not isinstance(parsed, dict):
+        return None
     if parsed.get("bias") not in VALID_BIAS:
         logger.warning(f"Model returned invalid bias: {parsed.get('bias')}")
         return None
