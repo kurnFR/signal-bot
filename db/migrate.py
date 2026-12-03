@@ -109,6 +109,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration("044_news_risk_delivery_control", "migrate_news_risk_delivery_control.sql", "Add explicit risk digest delivery opt-in"),
     Migration("045_news_risk_source_reviews", "migrate_news_risk_source_reviews.sql", "Persist operator source evidence reviews"),
     Migration("046_news_primary_publications", "migrate_news_primary_publications.sql", "Archive primary-source publication versions"),
+    Migration("047_news_liquidation_observations", "migrate_news_liquidation_observations.sql", "Archive Bybit liquidation stream observations"),
 )
 
 
