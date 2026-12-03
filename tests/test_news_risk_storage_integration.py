@@ -24,6 +24,7 @@ def test_risk_snapshot_roundtrip_and_idempotence():
                     "model_output": None, "status": status}
         key = uuid.uuid4().hex * 2
         first = {**snapshot(key, "watch_only"), "model_output": {"bias": "short"}}
+        first["evidence"]["sources"] = [{"id": 123, "category": "crypto_news"}]
         insert_news_risk_evaluation(first)
         insert_news_risk_evaluation({**first, "evidence": {"changed": True}})
         insert_news_risk_evaluation(snapshot(uuid.uuid4().hex * 2, "market_data_unavailable"))
@@ -54,6 +55,19 @@ def test_risk_snapshot_roundtrip_and_idempotence():
         assert report["totals"]["directional_alignment_pct"] == 100
         assert report["groups"][0]["symbol"] == symbol
         assert report["execution_authorized"] is False
+        from db.news_source_reviews import store_source_review, list_source_reviews
+        args = (evaluation_id, 123, 1, "test reviewer", "supports",
+                "https://example.org/source", "specific claim", "excerpt", "scope")
+        review = store_source_review(*args)
+        assert review == store_source_review(*args)
+        assert review["execution_authorized"] is False
+        with pytest.raises(ValueError):
+            store_source_review(evaluation_id, 999, *args[2:])
+        history = list_source_reviews(evaluation_id)
+        assert len(history["reviews"]) == 1
+        assert history["reviews"][0]["reviewer_name"] == "test reviewer"
+        assert history["review_kind"] == "operator_attestation"
+        assert get_recent_news_risk_evaluations(10, symbol, "watch_only")["evaluations"][0]["evidence"] == first["evidence"]
     finally:
         # Cleanup only on the disposable test database.
         with conn.cursor() as cur:
