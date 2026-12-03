@@ -8,3 +8,7 @@ CREATE TABLE IF NOT EXISTS news_risk_reactions (
     CONSTRAINT fk_news_reaction_evaluation FOREIGN KEY (evaluation_id)
       REFERENCES news_risk_evaluations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Index due-watch scans by disposition, timeframe and evaluation age.
+ALTER TABLE news_risk_evaluations
+    ADD INDEX IF NOT EXISTS idx_news_risk_due (status, timeframe, evaluated_at, id);
