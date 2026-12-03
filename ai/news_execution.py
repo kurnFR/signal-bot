@@ -45,7 +45,7 @@ from db.news_ai_control import get_effective_settings
 import argparse
 import math
 from datetime import datetime, timezone
-from ai.news_risk import fresh_closed_candle, fresh_news
+from ai.news_risk import fresh_closed_candle, fresh_news, risk_categories, observed_market_risk
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import (
@@ -120,6 +120,9 @@ def _compute_trade(symbol, market, timeframe, bias, time_horizon):
     latest = df.iloc[-1]
     if not fresh_closed_candle(latest.get("open_time"), timeframe, time.time() * 1000):
         return None
+    metrics = observed_market_risk(df["close"].tolist(), df["volume"].tolist() if "volume" in df else [], latest.get("atr"))
+    if metrics is None or metrics["price_shock_candidate"] or metrics["volume_shock_candidate"]:
+        return None
     atr = latest.get("atr")
     if atr is None or atr != atr or float(atr) <= 0:  # NaN/zero check
         return None
@@ -178,7 +181,10 @@ def process_signal(signal):
     if signal.get("trade_timing") not in {"trade_immediately", "wait_for_reaction"}:
         mark_news_signal_acted(signal["id"], skip_reason="invalid_trade_timing")
         return False
-    if signal.get("trade_timing") == "wait_for_reaction" and (not event or event.get("category") != "macro_calendar"):
+    if event.get("category") == "crypto_news" and risk_categories(event.get("headline")):
+        mark_news_signal_acted(signal["id"], skip_reason="systemic_risk_watch_only")
+        return False
+    if signal.get("trade_timing") == "wait_for_reaction" and event.get("category") != "macro_calendar":
         # No deterministic post-news confirmation exists yet. Never treat a watch as an entry.
         mark_news_signal_acted(signal["id"], skip_reason="reaction_confirmation_unavailable")
         return False
@@ -186,6 +192,11 @@ def process_signal(signal):
         logger.info(f"{symbol}: signal #{signal['id']} waiting on scheduled release, retrying later")
         release_news_signal_claim(signal["id"])
         return False  # deliberately not marked acted -- retry next cycle
+
+    if signal.get("trade_timing") == "wait_for_reaction":
+        # A released macro event alone is not a confirmed market reaction.
+        mark_news_signal_acted(signal["id"], skip_reason="reaction_confirmation_unavailable")
+        return False
 
     if _has_open_technical_position(symbol, market, timeframe):
         logger.info(f"{symbol}: signal #{signal['id']} blocked -- technical strategy already has an open position")
