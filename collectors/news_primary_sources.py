@@ -81,3 +81,34 @@ def fetch_publications(source, session=None):
     finally:
         if own:
             session.close()
+
+
+def poll_once():
+    from db.news_primary_publications import store_publications
+    from db.db import heartbeat
+    errors = []
+    for source in FEEDS:
+        try:
+            rows = fetch_publications(source)
+            store_publications(rows)
+            heartbeat("news_primary_" + source, detail=f"{len(rows)} publications received")
+        except Exception as exc:
+            errors.append(source)
+            heartbeat("news_primary_" + source, status="error", detail=type(exc).__name__)
+    heartbeat("news_primary_sources", status="error" if errors else "ok",
+              detail="Unavailable: " + ",".join(errors) if errors else "Primary feeds polled")
+
+def run():
+    from db.service_control import pause_gate
+    from db.db import heartbeat
+    import os
+    interval = 900
+    while True:
+        if pause_gate("news_ai", "news_primary_sources", interval):
+            continue
+        start = time.monotonic()
+        if os.getenv("NEWS_PRIMARY_SOURCES_ENABLED", "").strip() == "1":
+            poll_once()
+        else:
+            heartbeat("news_primary_sources", detail="Primary feed retrieval disabled")
+        time.sleep(max(0, interval - (time.monotonic() - start)))
