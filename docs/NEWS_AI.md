@@ -297,3 +297,36 @@ cutoff for each source and canonical URL before ranking exact reference and
 title matches. A later correction supersedes an older title match only after
 it has been retrieved. Matching remains reference evidence, not automatic
 claim verification.
+
+
+### Existing macro overlay paper-entry safety
+
+The News AI executor must use exactly one active, unarchived, non-ML
+`news_ai_overlay` paper deployment for the requested symbol/market/timeframe.
+It no longer creates an overlay implicitly or inherits another strategy's
+capital/risk settings. Paused, archived, missing or ambiguous deployments
+block entry. Position config IDs and optional Telegram alerts come from that
+deployment; risk watch digest controls are independent.
+
+Macro immediate-entry candidates must have a post-schedule model decision.
+The first UTC-grid candle strictly after that decision is the only simulated
+entry window (intraday/day timeframes). Pending decisions may release the
+claim and retry before the window expires. The current forming candle must
+immediately follow the latest closed signal candle; its opening price plus
+configured slippage is used for the simulation, not the previous close.
+Entry delay is capped by the existing paper engine limit. Stops and targets
+are rebased from the simulated fill. This may reduce entries significantly,
+especially for slow timeframes or missing forming-candle data.
+
+The shared paper engine advisory lock serializes the fill with normal paper
+workers. The overlay deployment and signal row are rechecked under transaction
+locks; the position insert and signal disposition commit together. Daily cap,
+circuit breakers, confluence, exposure and same-config closed-trade duplication
+checks remain applicable. Regression tests exercise disable, rollback,
+timestamp, deployment identity and alert preference behavior.
+
+This hardens the preexisting macro paper path only. A macro calendar actual
+is still provider-reported, not independently verified. Crypto risk watches
+and wait-for-reaction signals remain blocked from execution; publication
+reference matches, manual attestations and diagnostic reaction alignment do
+not authorize trades. No real-money orders are supported by this change.
