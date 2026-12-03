@@ -78,3 +78,68 @@ def test_first_post_decision_window_and_no_later_replay():
 def test_prerelease_and_missing_decisions_never_create_entry_windows():
     assert execution._entry_window(signal(created_at=None),event(),OPEN) == ("invalid",None)
     assert execution._entry_window(signal(),event(scheduled_at=datetime.fromtimestamp(OPEN/1000,timezone.utc)),OPEN) == ("invalid",None)
+
+
+def setup_fill(monkeypatch, *, telegram=False, active=True):
+    from datetime import timedelta
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    opened = (now // 60000) * 60000
+    monkeypatch.setattr(execution.time,"time",lambda:(opened+1000)/1000)
+    monkeypatch.setattr(execution,"claim_news_signal",Mock(return_value=True))
+    s = signal(created_at=datetime.fromtimestamp((opened-1000)/1000,timezone.utc))
+    e = {"category":"macro_calendar","scheduled_at":datetime.now(timezone.utc)-timedelta(minutes=2),"actual_value":"1.0"}
+    monkeypatch.setattr(execution,"get_news_event",Mock(return_value=e))
+    cfg = {"id":99,"symbol":"BTCUSDT","market":"futures","timeframe":"1m","strategy_name":"news_ai_overlay",
+           "allocated_capital":1234,"risk_per_trade_pct":0.5,"telegram_enabled":telegram}
+    monkeypatch.setattr(execution,"get_active_news_paper_config",Mock(side_effect=[cfg,cfg if active else None]))
+    monkeypatch.setattr(execution,"_has_open_technical_position",Mock(return_value=False))
+    monkeypatch.setattr(execution,"count_news_trades_opened_today",Mock(return_value=0))
+    monkeypatch.setattr(execution,"get_effective_settings",lambda:{"min_confidence":75,"max_trades_per_day":3})
+    monkeypatch.setattr(execution,"check_circuit_breakers",Mock(return_value=(True,"ok")))
+    monkeypatch.setattr(execution,"_compute_trade",Mock(return_value=proposed()))
+    trade = {**proposed(),"candle_open_time":opened}
+    monkeypatch.setattr(execution,"_next_open_trade",Mock(return_value=trade))
+    lock = MagicMock()
+    lock.__enter__.return_value.is_owned.return_value = True
+    monkeypatch.setattr(execution,"PaperEngineAdvisoryLock",Mock(return_value=lock))
+    conn = MagicMock()
+    cur = conn.cursor.return_value.__enter__.return_value
+    cur.fetchone.side_effect = [{"acted_on":0,"processing_at":datetime.now(timezone.utc)},None]
+    cur.rowcount = 1
+    monkeypatch.setattr(execution,"get_pool",Mock(return_value=MagicMock(get_connection=Mock(return_value=conn))))
+    insert = Mock(return_value=42)
+    monkeypatch.setattr(execution,"insert_paper_position",insert)
+    mark = Mock()
+    monkeypatch.setattr(execution,"mark_news_signal_acted",mark)
+    alert = Mock()
+    monkeypatch.setattr(execution,"send_news_signal_alert",alert)
+    return s, cfg, conn, cur, insert, mark, alert
+
+@pytest.mark.parametrize("telegram",[False,True])
+def test_fill_and_disposition_share_transaction_and_use_config(monkeypatch,telegram):
+    s,cfg,conn,cur,insert,mark,alert = setup_fill(monkeypatch,telegram=telegram)
+    assert execution.process_signal(s) is True
+    assert insert.call_args.args[0] == cfg
+    assert insert.call_args.kwargs["connection"] is conn
+    assert cur.execute.call_args.args[1] == (42,None,7)
+    conn.commit.assert_called_once()
+    conn.rollback.assert_not_called()
+    mark.assert_not_called()
+    assert alert.call_count == int(telegram)
+
+def test_paused_config_at_fill_prevents_position(monkeypatch):
+    s,cfg,conn,cur,insert,mark,alert = setup_fill(monkeypatch,active=False)
+    assert execution.process_signal(s) is False
+    insert.assert_not_called()
+    alert.assert_not_called()
+    conn.commit.assert_not_called()
+    mark.assert_called_once_with(7,skip_reason="inactive_news_overlay_config")
+
+def test_failed_disposition_rolls_back_position(monkeypatch):
+    s,cfg,conn,cur,insert,mark,alert = setup_fill(monkeypatch)
+    cur.rowcount = 0
+    assert execution.process_signal(s) is False
+    insert.assert_called_once()
+    conn.rollback.assert_called_once()
+    conn.commit.assert_not_called()
+    alert.assert_not_called()
