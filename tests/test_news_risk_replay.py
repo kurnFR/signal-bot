@@ -46,3 +46,17 @@ def test_missing_data_and_bounded_sample():
     assert report["comparisons"] == {"different_status":1}
     assert report["directional_alignment_pct"] is None
     assert summarize_replay([], CUTOFF, Mock(), 10)["directional_alignment_pct"] is None
+
+
+def test_off_grid_candles_cannot_establish_alignment():
+    rows = [{**r, "open_time": r["open_time"]-1, "close_time": r["close_time"]-1} for r in candles()]
+    report = summarize_replay([watch()], CUTOFF, Mock(return_value=rows), 10)
+    assert report["statuses"] == {"insufficient_data": 1}
+    assert report["directional_alignment_pct"] is None
+
+@pytest.mark.parametrize("timeframe", [42, [], "999999999999999999999m"])
+def test_malformed_timeframe_is_insufficient(timeframe):
+    fetch = Mock()
+    report = summarize_replay([watch(timeframe=timeframe)], CUTOFF, fetch, 10)
+    assert report["statuses"] == {"insufficient_data": 1}
+    fetch.assert_not_called()
