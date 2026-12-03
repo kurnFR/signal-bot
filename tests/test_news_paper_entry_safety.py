@@ -66,3 +66,15 @@ def test_crypto_news_cannot_use_paper_path(monkeypatch):
     assert execution.process_signal(signal()) is False
     mark.assert_called_once_with(7,skip_reason="news_evidence_unverified")
     insert.assert_not_called()
+
+
+def test_first_post_decision_window_and_no_later_replay():
+    s = signal()
+    assert execution._entry_window(s,event(),OPEN-1) == ("pending",OPEN)
+    assert execution._entry_window(s,event(),OPEN+1000) == ("ready",OPEN)
+    assert execution._entry_window(s,event(),OPEN+60000) == ("expired",OPEN)
+    assert execution._entry_window(signal(created_at=datetime.fromtimestamp(OPEN/1000,timezone.utc)),event(),OPEN) == ("pending",OPEN+60000)
+
+def test_prerelease_and_missing_decisions_never_create_entry_windows():
+    assert execution._entry_window(signal(created_at=None),event(),OPEN) == ("invalid",None)
+    assert execution._entry_window(signal(),event(scheduled_at=datetime.fromtimestamp(OPEN/1000,timezone.utc)),OPEN) == ("invalid",None)
