@@ -27,7 +27,7 @@ from db.news_ai_control import get_effective_settings
 import json
 import math
 from datetime import datetime, timezone
-from ai.news_evidence import group_news_evidence, evidence_summary
+from ai.news_evidence import group_news_evidence, evidence_summary, source_provenance
 from ai.news_futures_evidence import summarize_open_interest
 from ai.news_risk_snapshot import build_risk_evaluation
 from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle, observed_market_risk
@@ -216,6 +216,7 @@ def build_user_prompt(symbol, market, timeframe, market_ctx, events):
         lines.append(_format_event_for_prompt(group[0]))
         if group[0].get("category") == "crypto_news":
             lines.append("  Evidence metadata: " + json.dumps(evidence_summary(group)))
+            lines.append("  Report provenance (not verified): " + json.dumps([source_provenance(e) for e in group]))
     return "\n".join(lines)
 
 
