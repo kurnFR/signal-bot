@@ -1136,6 +1136,38 @@ def get_technical_paper_config(symbol, market, timeframe, exclude_strategy="news
         conn.close()
 
 
+def get_active_news_paper_config(symbol, market, timeframe, connection=None):
+    """Only explicit active, unarchived non-ML overlay deployments are eligible."""
+    from contextlib import closing
+    own = connection is None
+    conn = connection if connection is not None else get_pool().get_connection()
+    try:
+        with closing(conn.cursor(dictionary=True)) as cur:
+            cur.execute("""
+                SELECT id, symbol, market, timeframe, strategy_name, is_active,
+                       allocated_capital, risk_per_trade_pct, telegram_enabled, strategy_params
+                FROM paper_configs
+                WHERE symbol=%s AND market=%s AND timeframe=%s
+                  AND strategy_name='news_ai_overlay' AND is_active=1 AND archived_at IS NULL
+                  AND ml_model_id IS NULL AND ml_generator_model_id IS NULL
+                ORDER BY id LIMIT 2
+            """ + (" FOR UPDATE" if not own else ""), (symbol, market, timeframe))
+            rows = cur.fetchall()
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        raw = row.get("strategy_params")
+        if isinstance(raw, (str, bytes)):
+            import json
+            row["strategy_params"] = json.loads(raw)
+        if row.get("strategy_params") is not None and not isinstance(row["strategy_params"], dict):
+            return None
+        return row
+    finally:
+        if own:
+            conn.close()
+
+
 def ensure_overlay_paper_config(symbol, market, timeframe, strategy_name, allocated_capital, risk_per_trade_pct):
     """Idempotently creates (or leaves untouched) a paper_configs row for an
     overlay strategy like news_ai_overlay, so it has somewhere to read
