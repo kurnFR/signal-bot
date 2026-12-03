@@ -266,6 +266,7 @@ AUTHENTICATED_READ_PATHS = (
     "/api/news/stats",
     "/api/news/signals",
     "/api/news/events",
+    "/api/news/risk-evaluations",
     "/api/research/retailbot2/positions",
     "/api/research/retailbot2/trades",
     "/api/research/retailbot2/stats",
