@@ -30,3 +30,15 @@ def fresh_news(event, now, max_age=timedelta(hours=6)):
 def relevant_crypto(event, base):
     tags = {s.strip().upper() for s in (event.get("symbols") or "").split(",")}
     return base.upper() in tags or bool(risk_categories(event.get("headline")))
+
+def fresh_closed_candle(open_time_ms, timeframe, now_ms, grace_ms=120000):
+    """Accept only the latest expected closed candle, with ingestion grace."""
+    match = re.fullmatch(r"([1-9][0-9]*)([mhdw])", timeframe or "")
+    if not match:
+        return False
+    try:
+        duration = int(match[1]) * {"m": 60000, "h": 3600000, "d": 86400000, "w": 604800000}[match[2]]
+        age = int(now_ms) - (int(open_time_ms) + duration)
+        return 0 <= age < duration + grace_ms
+    except (ValueError, TypeError, OverflowError):
+        return False
