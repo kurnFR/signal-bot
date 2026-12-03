@@ -20,7 +20,7 @@ def test_review_validation_rejects_empty_or_unrecognized_outcome():
 
 def test_review_write_bound_to_original_crypto_event(monkeypatch):
     conn = MagicMock()
-    cur = conn.cursor.return_value.__enter__.return_value
+    cur = conn.cursor.return_value
     cur.fetchone.side_effect = [{"evidence": {"sources": [{"id": 3, "category": "crypto_news"}]}}, {"id": 19}]
     monkeypatch.setattr(reviews, "get_pool", lambda: MagicMock(get_connection=lambda: conn))
     result = reviews.store_source_review(7, 3, 2, "reviewer", *VALUES)
@@ -32,7 +32,7 @@ def test_review_write_bound_to_original_crypto_event(monkeypatch):
 
 def test_cross_event_review_rejected(monkeypatch):
     conn = MagicMock()
-    cur = conn.cursor.return_value.__enter__.return_value
+    cur = conn.cursor.return_value
     cur.fetchone.return_value = {"evidence": {"sources": [{"id": 3, "category": "crypto_news"}]}}
     monkeypatch.setattr(reviews, "get_pool", lambda: MagicMock(get_connection=lambda: conn))
     with pytest.raises(ValueError):
