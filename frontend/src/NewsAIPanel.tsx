@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Activity, Newspaper, RefreshCw, ShieldCheck } from "lucide-react";
 import { ApiError } from "./lib/api";
 import { useAuth } from "./AuthGate";
+import { NewsRiskPerformancePanel } from "./components/NewsRiskPerformancePanel";
 import { NewsRiskPanel } from "./components/NewsRiskPanel";
 import { NewsAISettingsCard } from "./components/NewsAISettingsCard";
 import { dismissNewsSignal, fetchNewsSnapshot, type NewsSnapshot } from "./lib/news";
@@ -125,6 +126,7 @@ export function NewsAIPanel() {
 
     </section>
     <NewsRiskPanel />
+    <NewsRiskPerformancePanel />
     <NewsAISettingsCard isAdmin={isAdmin} />
     <section className="panel" aria-labelledby="news-events-title">
       <div className="panel-heading">
