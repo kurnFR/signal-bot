@@ -270,3 +270,30 @@ publication does not establish that a story is false. Feed coverage is not
 exhaustive; ETF/whale/liquidation facts and automated claim-level entailment
 remain outstanding. Retention and application table privileges require
 operator approval before rollout.
+
+
+### Retrospective watch replay diagnostics
+
+Run a bounded read-only replay against persisted watch evaluations and existing
+historical closed candles:
+
+    python -m ai.replay_news_risk --as-of 2026-12-03T12:00:00Z --days 7 --limit 100 --symbol BTCUSDT
+
+The cutoff must be timezone-aware and nonfuture. The command reads at most
+500 evaluations (oldest-first within a 1–90 day window), reports truncation,
+preserves the original stored bias and ATR, and compares replay outcomes with
+reaction statuses recorded by the cutoff. Pending windows do not query
+future candles. Missing/insufficient outcomes are not counted as scored
+directional samples. No database mutations, AI calls, Telegram delivery or
+paper/live execution are initiated.
+
+This is a retrospective diagnostic, not a point-in-time backtest or trading
+performance claim: historical OHLCV can have been repaired or backfilled
+after the decision. Candle ingestion availability is not proven. Stored
+predictions are not regenerated and synthetic P&L is not produced.
+
+Primary publication matching selects the latest revision retrieved by the
+cutoff for each source and canonical URL before ranking exact reference and
+title matches. A later correction supersedes an older title match only after
+it has been retrieved. Matching remains reference evidence, not automatic
+claim verification.
