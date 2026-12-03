@@ -20,6 +20,7 @@ def worker_with_digest(attempts=1, expiry=2000):
 ])
 def test_risk_digest_rejected_before_transport(monkeypatch, flag, authorized, attempts, expiry):
     monkeypatch.setenv("NEWS_RISK_TELEGRAM_ENABLED", flag)
+    monkeypatch.setattr(ow, "risk_delivery_enabled", Mock(return_value=flag == "1"))
     monkeypatch.setattr(ow.time, "time", lambda: 1000)
     monkeypatch.setattr(ow, "is_telegram_delivery_authorized", Mock(return_value=authorized))
     transport = Mock()
@@ -36,6 +37,7 @@ def test_risk_digest_rejected_before_transport(monkeypatch, flag, authorized, at
 ])
 def test_risk_digest_single_attempt_even_after_failure(monkeypatch, outcome):
     monkeypatch.setenv("NEWS_RISK_TELEGRAM_ENABLED", "1")
+    monkeypatch.setattr(ow, "risk_delivery_enabled", Mock(return_value=True))
     monkeypatch.setattr(ow.time, "time", lambda: 1000)
     monkeypatch.setattr(ow, "is_telegram_delivery_authorized", Mock(return_value=True))
     transport = Mock(return_value=outcome)
@@ -46,3 +48,15 @@ def test_risk_digest_single_attempt_even_after_failure(monkeypatch, outcome):
     worker.session_mgr.mark_dead.assert_called_once()
     worker.session_mgr.mark_retry.assert_not_called()
     worker.session_mgr.mark_sent.assert_not_called()
+
+
+def test_saved_disable_blocks_queued_event(monkeypatch):
+    monkeypatch.setenv("NEWS_RISK_TELEGRAM_ENABLED", "1")
+    monkeypatch.setattr(ow, "risk_delivery_enabled", Mock(return_value=False))
+    monkeypatch.setattr(ow, "is_telegram_delivery_authorized", Mock(return_value=True))
+    transport = Mock()
+    monkeypatch.setattr(ow, "dispatch_event_via_subprocess", transport)
+    worker = worker_with_digest()
+    assert worker.process_one_event() is True
+    transport.assert_not_called()
+    worker.session_mgr.mark_dead.assert_called_once()
