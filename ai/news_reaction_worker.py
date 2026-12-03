@@ -2,6 +2,7 @@
 import logging
 import time
 import json
+import math
 from datetime import timezone
 
 from config import TIMEFRAMES
@@ -34,7 +35,7 @@ def poll_once(now_ms=None):
                 stamp = row["evaluated_at"]
                 if stamp.tzinfo is None:
                     stamp = stamp.replace(tzinfo=timezone.utc)
-                evaluated_ms = int(stamp.timestamp() * 1000)
+                evaluated_ms = math.ceil(stamp.timestamp() * 1000)
                 context = _object(_object(row["evidence"]).get("market_context"))
                 bias = _object(row["model_output"]).get("bias")
                 candles = reaction_candles(row["symbol"], row["market"], timeframe,
@@ -44,7 +45,7 @@ def poll_once(now_ms=None):
                 if result["status"] != "pending":
                     # This may be retrospective after worker downtime. Never label it as a live entry.
                     result.update({"evaluation_ms": evaluated_ms, "observed_ms": now_ms,
-                                   "window_ms": 4 * duration, "baseline_atr": context.get("atr"),
+                                   "window_ms": 4 * duration, "baseline_atr": context.get("atr") if result["status"] != "insufficient_data" else None,
                                    "observation_only": True, "execution_authorized": False})
                     store_reaction(row["id"], now_ms, result)
                     finalized += 1
