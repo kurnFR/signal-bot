@@ -884,6 +884,27 @@ def mark_news_events_processed(event_ids):
         conn.commit()
 
 
+def get_news_risk_digest_candidates(start_ms, end_ms, limit=100):
+    """Bounded recent evaluations for an optional risk digest, without mutations."""
+    import json
+    from datetime import datetime, timezone
+    start = datetime.fromtimestamp(start_ms / 1000, timezone.utc).replace(tzinfo=None)
+    end = datetime.fromtimestamp(end_ms / 1000, timezone.utc).replace(tzinfo=None)
+    with _owned_cursor(get_pool().get_connection(), dictionary=True) as cur:
+        cur.execute("""
+            SELECT id, symbol, market, timeframe, evidence, model_output
+            FROM news_risk_evaluations
+            WHERE evaluated_at >= %s AND evaluated_at <= %s
+            ORDER BY evaluated_at DESC, id DESC LIMIT %s
+        """, (start, end, min(100, max(1, int(limit)))))
+        rows = cur.fetchall()
+    for row in rows:
+        for field in ("evidence", "model_output"):
+            if isinstance(row[field], (str, bytes)):
+                row[field] = json.loads(row[field])
+    return rows
+
+
 def get_recent_news_risk_evaluations(limit=50, symbol=None, status=None, before_id=None):
     """Bounded read-only evaluation history with stable ID pagination."""
     import json
