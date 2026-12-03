@@ -162,6 +162,16 @@ def process_signal(signal):
         return False
 
     event = get_news_event(signal["news_event_id"]) if signal.get("news_event_id") else None
+    if signal.get("bias") not in {"long", "short"}:
+        mark_news_signal_acted(signal["id"], skip_reason="invalid_bias")
+        return False
+    if signal.get("trade_timing") not in {"trade_immediately", "wait_for_reaction"}:
+        mark_news_signal_acted(signal["id"], skip_reason="invalid_trade_timing")
+        return False
+    if signal.get("trade_timing") == "wait_for_reaction" and (not event or event.get("category") != "macro_calendar"):
+        # No deterministic post-news confirmation exists yet. Never treat a watch as an entry.
+        mark_news_signal_acted(signal["id"], skip_reason="reaction_confirmation_unavailable")
+        return False
     if _pending_on_release(signal, event):
         logger.info(f"{symbol}: signal #{signal['id']} waiting on scheduled release, retrying later")
         release_news_signal_claim(signal["id"])
