@@ -58,7 +58,7 @@ export function NewsSourceReviewPanel({evaluationId, sources}: {evaluationId: nu
     <form onSubmit={async e => {
       e.preventDefault(); setSaving(true); setError(""); setNotice("");
       try {
-        const result = await postJson<unknown>(endpoint, {event_id: Number(eventId), outcome,
+        const result = await postJson<unknown>(`/api/news/risk-reviews/${evaluationId}`, {event_id: Number(eventId), outcome,
           reference_url: url, claim_text: claim, evidence_excerpt: excerpt, rationale});
         if (!record(result) || result.review_kind !== "operator_attestation" || result.execution_authorized !== false ||
             typeof result.id !== "number") throw new Error("Invalid save response");
