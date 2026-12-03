@@ -28,6 +28,7 @@ import json
 import math
 from datetime import datetime, timezone
 from ai.news_evidence import group_news_evidence, evidence_summary
+from ai.news_futures_evidence import summarize_open_interest
 from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle, observed_market_risk
 import argparse
 from collections import defaultdict
@@ -45,7 +46,7 @@ from config import (
 from db.db import (
     get_unprocessed_news_events, mark_news_events_processed, insert_news_ai_signal,
     fetch_ohlcv_with_features_df, get_active_paper_symbols, heartbeat,
-    fetch_settled_funding_events,
+    fetch_settled_funding_events, fetch_news_open_interest,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -142,6 +143,15 @@ def _funding_context(symbol, as_of_ms):
             "funding_age_seconds": None}
 
 
+def _open_interest_context(symbol, as_of_ms):
+    try:
+        rows = fetch_news_open_interest(symbol, as_of_ms - 70 * 60000 - 1, as_of_ms)
+        return summarize_open_interest(rows, as_of_ms)
+    except Exception as exc:
+        logger.warning("Open interest evidence unavailable for %s: %s", symbol, exc)
+        return summarize_open_interest([], as_of_ms)
+
+
 def _market_context(symbol, market, timeframe):
     try:
         df = fetch_ohlcv_with_features_df(symbol, market, timeframe, closed_only=True, limit=50)
@@ -158,7 +168,8 @@ def _market_context(symbol, market, timeframe):
             return None
         as_of_ms = min(int(latest["close_time"]), int(time.time() * 1000))
         funding = _funding_context(symbol, as_of_ms)
-        return {**metrics, **funding, "last_close": float(latest["close"]), "atr": float(atr)}
+        oi = _open_interest_context(symbol, as_of_ms)
+        return {**metrics, **funding, **oi, "last_close": float(latest["close"]), "atr": float(atr)}
     except Exception as e:
         logger.warning(f"Could not fetch market context for {symbol}: {e}")
         return None
@@ -190,7 +201,11 @@ def build_user_prompt(symbol, market, timeframe, market_ctx, events):
             f"settled_funding_event_ms={market_ctx.get('settled_funding_event_ms')}, "
             f"funding_age_seconds={market_ctx.get('funding_age_seconds')}. "
             "Funding is historical settlement evidence, not proof of liquidation; "
-            "open interest and actual liquidations unavailable."
+            f"oi_contracts={market_ctx.get('oi_contracts')}, "
+            f"oi_event_ms={market_ctx.get('oi_event_ms')}, "
+            f"oi_change_1h_pct={market_ctx.get('oi_change_1h_pct')}, "
+            f"oi_baseline_event_ms={market_ctx.get('oi_baseline_event_ms')}. "
+            "Actual liquidation feed unavailable; OI decline does not prove forced liquidation."
         )
     else:
         lines.append("Current market context: unavailable")
@@ -368,7 +383,8 @@ def evaluate_symbol(symbol, market, timeframe, events):
         # Link the signal to the most recent/highest-signal event in the
         # batch (macro events, if present, take priority as the likely driver).
         primary_event = next((e for e in events if e["category"] == "crypto_news" and risk_categories(e.get("headline"))), None)
-        primary_event = primary_event or next((e for e in events if e["category"] == "macro_calendar"), events[0])
+        primary_event = primary_event or next((e for e in events if e["category"] == "crypto_news"), None)
+        primary_event = primary_event or events[0]
         insert_news_ai_signal({
             "news_event_id": primary_event["id"],
             "symbol": symbol,
