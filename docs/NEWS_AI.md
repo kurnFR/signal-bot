@@ -95,3 +95,16 @@ and fallback descriptions where they conflict.
   durable risk evidence and risk-alert UI/Telegram remain outstanding.
 
 Do not deploy or enable real-money trading as part of this change.
+
+
+### Risk evaluation persistence (migration 042)
+
+The draft adds `news_risk_evaluations`, an append-only first-observed snapshot
+per symbol/market/timeframe, event-ID batch, candle timestamp and disposition.
+It records market context, source metadata, evidence limitations and parsed
+model output even for neutral decisions or unavailable context/model responses.
+A duplicate evaluation key leaves the original snapshot unchanged.
+A model candidate is not execution authorization; crypto watches remain blocked.
+This is an evaluation audit record, not yet a complete point-in-time archive or
+a durable reaction lifecycle. Production grants for the existing application
+identity and retention policy require operator review before deployment.
