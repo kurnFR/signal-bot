@@ -26,6 +26,8 @@ from db.service_control import pause_gate
 from db.news_ai_control import get_effective_settings
 import json
 import math
+from datetime import datetime, timezone
+from ai.news_risk import fresh_news, relevant_crypto, risk_categories
 import argparse
 from collections import defaultdict
 
@@ -114,12 +116,12 @@ def _group_relevant_events(events, base_currency):
     """macro_calendar events apply broadly (kept for every active symbol);
     crypto_news events only apply if tagged with this symbol's base currency."""
     relevant = []
+    now = datetime.now(timezone.utc)
     for e in events:
         if e["category"] == "macro_calendar":
             relevant.append(e)
         elif e["category"] == "crypto_news":
-            tagged = (e.get("symbols") or "").split(",")
-            if base_currency in tagged:
+            if fresh_news(e, now) and relevant_crypto(e, base_currency):
                 relevant.append(e)
     return relevant
 
@@ -335,7 +337,7 @@ def evaluate_symbol(symbol, market, timeframe, events):
 
     stored = 0
     min_confidence = get_effective_settings()["min_confidence"]
-    if parsed["confidence"] >= min_confidence and parsed["bias"] != "neutral":
+    if market_ctx is not None and parsed["confidence"] >= min_confidence and parsed["bias"] != "neutral":
         # Link the signal to the most recent/highest-signal event in the
         # batch (macro events, if present, take priority as the likely driver).
         primary_event = next((e for e in events if e["category"] == "macro_calendar"), events[0])
@@ -349,7 +351,7 @@ def evaluate_symbol(symbol, market, timeframe, events):
             "reasoning": parsed.get("reasoning"),
             "invalidation_condition": parsed.get("invalidation_condition"),
             "time_horizon": parsed.get("time_horizon"),
-            "trade_timing": parsed.get("trade_timing"),
+            "trade_timing": ("wait_for_reaction" if any(risk_categories(e.get("headline")) for e in events) else parsed.get("trade_timing")),
         })
         stored = 1
         logger.info(
