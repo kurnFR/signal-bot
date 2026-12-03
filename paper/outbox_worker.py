@@ -928,6 +928,18 @@ class OutboxWorker:
         event_id = int(event["id"])
         claim_token = str(event["claim_token"])
         attempts = int(event.get("attempts") or 1)
+        is_risk_digest = str(event.get("event_key") or "").startswith("news-risk-digest:")
+        if is_risk_digest:
+            payload = event.get("payload") or {}
+            expiry = payload.get("news_risk_expires_at") if isinstance(payload, dict) else None
+            if (os.getenv("NEWS_RISK_TELEGRAM_ENABLED", "").strip() != "1"
+                    or not is_telegram_delivery_authorized(require_explicit_setting=True)
+                    or type(expiry) is not int or time.time() >= expiry):
+                self.session_mgr.mark_dead(event_id, claim_token, "Risk digest disabled, unauthorized or expired")
+                return True
+            if attempts > 1:
+                self.session_mgr.mark_dead(event_id, claim_token, "DELIVERY_UNKNOWN: risk digest not repeated")
+                return True
 
         try:
             message_text = self.format_event_text(event)
@@ -987,7 +999,7 @@ class OutboxWorker:
             retry_after = outcome.get("retry_after")
             err_desc = outcome.get("description") or outcome.get("error") or "Confirmed rejection"
 
-            if is_perm or attempts >= self.max_attempts:
+            if is_risk_digest or is_perm or attempts >= self.max_attempts:
                 logger.warning(
                     "Permanent rejection for outbox event %d (attempts=%d): %s; moving to dead",
                     event_id, attempts, err_desc
@@ -1008,7 +1020,10 @@ class OutboxWorker:
             "Ambiguous delivery status for outbox event %d (attempts=%d): %s; scheduling backoff retry",
             event_id, attempts, err_desc
         )
-        self.session_mgr.mark_retry(event_id, claim_token, attempts, err_desc)
+        if is_risk_digest:
+            self.session_mgr.mark_dead(event_id, claim_token, err_desc)
+        else:
+            self.session_mgr.mark_retry(event_id, claim_token, attempts, err_desc)
         return True
 
     def run(self):
