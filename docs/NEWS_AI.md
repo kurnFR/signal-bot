@@ -108,3 +108,19 @@ A model candidate is not execution authorization; crypto watches remain blocked.
 This is an evaluation audit record, not yet a complete point-in-time archive or
 a durable reaction lifecycle. Production grants for the existing application
 identity and retention policy require operator review before deployment.
+
+
+### Risk history API and Modern UI
+
+Authenticated roles can read `GET /api/news/risk-evaluations` with
+`limit` (1–100), optional `symbol`, `status` and `before_id` filters.
+The response contains `evaluations` and `next_before_id`; pagination is
+descending by immutable ID. Evaluation timestamps are explicit UTC ISO strings.
+The route does not initiate evaluation, delivery, or execution.
+
+The News AI workspace includes a Market Risk Intelligence panel. Load history
+on demand, filter by symbol/status, navigate older observations, and expand
+source and market evidence. Unavailable metrics are displayed as Unknown;
+timestamps are rendered in WIB. A failed risk-history request does not replace
+the existing News AI operational summary. No verification override or trading
+action is exposed by this panel.
