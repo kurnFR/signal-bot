@@ -160,8 +160,9 @@ def process_signal(signal):
     if signal.get("trade_timing") not in {"trade_immediately", "wait_for_reaction"}:
         mark_news_signal_acted(signal["id"], skip_reason="invalid_trade_timing")
         return False
-    if event.get("category") == "crypto_news" and risk_categories(event.get("headline")):
-        mark_news_signal_acted(signal["id"], skip_reason="systemic_risk_watch_only")
+    if event.get("category") == "crypto_news":
+        reason = "systemic_risk_watch_only" if risk_categories(event.get("headline")) else "news_evidence_unverified"
+        mark_news_signal_acted(signal["id"], skip_reason=reason)
         return False
     if signal.get("trade_timing") == "wait_for_reaction" and event.get("category") != "macro_calendar":
         # No deterministic post-news confirmation exists yet. Never treat a watch as an entry.
