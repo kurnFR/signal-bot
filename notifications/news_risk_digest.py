@@ -29,6 +29,9 @@ def format_risk_digest(rows):
         seen.add(row["symbol"])
         ctx = row["evidence"].get("market_context") or {}
         model = row.get("model_output") or {}
+        liquidation = ctx.get("liquidation_evidence")
+        if not isinstance(liquidation, dict):
+            liquidation = {}
         sources = row["evidence"].get("sources") or []
         headline = next((s.get("headline") for s in sources if s.get("risk_candidates")), None)
         if not headline and sources:
@@ -43,7 +46,9 @@ def format_risk_digest(rows):
                 "Settled funding (decimal): " + _number(ctx.get("settled_funding_rate")),
             ])) + "</pre>",
             "Headline: " + escape(str(headline or "Unknown")[:200]),
-            "Actual liquidation: Unknown",
+            "Actual liquidation: Unknown (global total)",
+            ("Bybit reported records (1h): " + _number(liquidation.get("observed_records")) + "; coverage unknown"
+             if liquidation.get("status") == "partial_observations" else "Bybit observed liquidation records: Unknown"),
             "Execution: NOT AUTHORIZED", "",
         ])
         if len(seen) == 3:
