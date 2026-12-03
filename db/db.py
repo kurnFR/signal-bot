@@ -884,6 +884,44 @@ def mark_news_events_processed(event_ids):
         conn.commit()
 
 
+def get_recent_news_risk_evaluations(limit=50, symbol=None, status=None, before_id=None):
+    """Bounded read-only evaluation history with stable ID pagination."""
+    import json
+    from datetime import timezone
+    limit = int(limit)
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    clauses, params = [], []
+    if symbol:
+        clauses.append("symbol = %s")
+        params.append(symbol.strip().upper())
+    if status:
+        clauses.append("status = %s")
+        params.append(status)
+    if before_id is not None:
+        clauses.append("id < %s")
+        params.append(int(before_id))
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    sql = ("SELECT id, symbol, market, timeframe, candle_close_ms, evaluated_at, "
+           "evidence, model_output, status FROM news_risk_evaluations"
+           + where + " ORDER BY id DESC LIMIT %s")
+    conn = get_pool().get_connection()
+    with _owned_cursor(conn, dictionary=True) as cur:
+        cur.execute(sql, (*params, limit + 1))
+        rows = cur.fetchall()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    for row in rows:
+        for field in ("evidence", "model_output"):
+            if isinstance(row[field], (str, bytes)):
+                row[field] = json.loads(row[field])
+        stamp = row["evaluated_at"]
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        row["evaluated_at"] = stamp.astimezone(timezone.utc).isoformat()
+    return {"evaluations": rows, "next_before_id": rows[-1]["id"] if has_more else None}
+
+
 def insert_news_risk_evaluation(snapshot):
     """Store first observed evidence idempotently; never authorize a trade."""
     import json
