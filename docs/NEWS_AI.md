@@ -57,3 +57,32 @@ The reasoning loop does nothing until at least one paper config is active, and n
 ## 6. Using it safely
 
 Run it in paper trading first and judge it on forward results, not on how plausible the model's reasoning reads. Start from the defaults; raise the confidence threshold rather than the daily cap if signals look noisy. Keep the circuit breakers enabled.
+
+
+## 7. Market-risk intelligence follow-up (draft PR #839)
+
+The following safeguards are under development and must pass regression and
+operator review before rollout. This section supersedes the earlier guardrail
+and fallback descriptions where they conflict.
+
+- Crypto news is **watch-only** until independent verification and reaction
+  confirmation are implemented. Execution records `news_evidence_unverified`
+  or `systemic_risk_watch_only`; model confidence cannot override this.
+- Duplicate headlines and canonical article URLs are grouped within the AI
+  input batch. Report counts and article hosts are metadata, never proof of
+  independence or truth. No remote article URLs are fetched by this module.
+- Closed candle data must be fresh, with grace capped at the smaller of 120
+  seconds and one quarter of the timeframe. Initial shock thresholds are
+  2 ATR for absolute candle move and 3 times median previous 20-candle volume.
+  These are uncalibrated development defaults.
+- The existing settled funding history is read using a bounded 12-hour lookback
+  ending at the latest closed candle's close time. Missing/failed queries are
+  unknown, not zero. Historical settlement does not establish liquidation or OI.
+- Macro release timestamp, actual value and freshness are checked independently
+  of model timing. Reaction-dependent signals remain blocked; inactive technical
+  configurations no longer receive default capital.
+- Existing data is not a point-in-time historical news archive. Full replay,
+  independent source verification, OI, liquidation, ETF and whale collectors,
+  durable risk evidence and risk-alert UI/Telegram remain outstanding.
+
+Do not deploy or enable real-money trading as part of this change.
