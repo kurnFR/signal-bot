@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getJson } from "../lib/api";
+import { NewsSourceReviewPanel } from "./NewsSourceReviewPanel";
 
 type RiskRow = {
   id: number; symbol: string; market: string; timeframe: string; status: string;
@@ -32,7 +33,7 @@ function stamp(value: string | number | null) {
   return Number.isFinite(date.getTime()) ? date.toLocaleString("en-GB", {timeZone: "Asia/Jakarta"}) : "Unknown";
 }
 
-export function NewsRiskPanel() {
+export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
   const [enabled, setEnabled] = useState(false);
   const [symbol, setSymbol] = useState("");
   const [status, setStatus] = useState("");
@@ -94,6 +95,9 @@ export function NewsRiskPanel() {
         <p>AI bias: {label(row.model_output?.bias)} · Confidence: {metric(row.model_output?.confidence)}</p>
         <p>{typeof row.model_output?.reasoning === "string" ? row.model_output.reasoning : "No model reasoning available."}</p>
         <ul>{sources.map((source, i) => <li key={i}>{typeof source.headline === "string" ? source.headline : "Unknown headline"} — {label(source.source)}{record(source.provenance) && <small> · {label(source.provenance.origin_kind)} · Reported host: {label(source.provenance.article_host)} · Claim not verified</small>}</li>)}</ul>
+        {isAdmin && <NewsSourceReviewPanel evaluationId={row.id} sources={sources.flatMap(s =>
+          s.category === "crypto_news" && typeof s.id === "number" && Number.isSafeInteger(s.id) && s.id > 0 && typeof s.headline === "string"
+            ? [{id: s.id, headline: s.headline}] : [])} />}
       </details>;
     })}
     {page && <div><button type="button" className="button button-secondary" disabled={query.cursor === null} onClick={() => setQuery(q => ({...q, cursor: null}))}>Latest risk evaluations</button>{" "}
