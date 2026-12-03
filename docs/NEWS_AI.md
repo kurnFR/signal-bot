@@ -246,3 +246,27 @@ confidence, set claim_verified, promote strategies, or authorize paper or live
 execution. Automated retrieval of vetted primary sources and claim-specific
 verification remain outstanding. Apply migration 045 and verify privileges
 for the existing application account before rollout.
+
+
+### Automated primary publication retrieval (migration 046)
+
+The opt-in primary publication collector polls fixed HTTPS RSS endpoints:
+Bitcoin Core announcements (software/security/release scope) and Federal
+Reserve monetary-policy releases. It does not fetch arbitrary report or model
+URLs, follow redirects, or accept oversized feeds/DTD declarations. Polling
+defaults off via NEWS_PRIMARY_SOURCES_ENABLED. Validate actual endpoint
+reachability, RSS structure and timestamp/host acceptance in staging before
+enabling. Each version is stored with its first retrieval timestamp; missing
+or unavailable feeds do not refute claims.
+
+The evaluator uses only publications retrieved before its decision context
+cutoff, within a bounded seven-day archive query. Exact normalized URL or
+title matching within two days of the report identifies a publication
+reference, not claim truth. The original publication scope, excerpt and
+timestamps are persisted with the evaluation and presented as untrusted
+context to the model. Neither a match nor human review sets claim_verified
+or authorizes execution. Modern UI shows publication references. No matching
+publication does not establish that a story is false. Feed coverage is not
+exhaustive; ETF/whale/liquidation facts and automated claim-level entailment
+remain outstanding. Retention and application table privileges require
+operator approval before rollout.
