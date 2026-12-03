@@ -27,7 +27,7 @@ from db.news_ai_control import get_effective_settings
 import json
 import math
 from datetime import datetime, timezone
-from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle
+from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle, observed_market_risk
 import argparse
 from collections import defaultdict
 
@@ -135,17 +135,12 @@ def _market_context(symbol, market, timeframe):
         if not fresh_closed_candle(latest.get("open_time"), timeframe, time.time() * 1000):
             return None
         atr = latest.get("atr")
-        close = float(latest["close"])
-        previous = float(df.iloc[-2]["close"])
-        earlier = float(df.iloc[-5]["close"])
-        if not all(math.isfinite(v) and v > 0 for v in (close, previous, earlier)):
+        metrics = observed_market_risk(
+            df["close"].tolist(), df["volume"].tolist() if "volume" in df else [], atr
+        )
+        if metrics is None:
             return None
-        return {
-            "return_1_candle_pct": 100 * (close / previous - 1),
-            "return_4_candles_pct": 100 * (close / earlier - 1),
-            "last_close": close,
-            "atr": float(atr) if atr is not None and atr == atr else None,  # NaN check
-        }
+        return {**metrics, "last_close": float(latest["close"]), "atr": float(atr)}
     except Exception as e:
         logger.warning(f"Could not fetch market context for {symbol}: {e}")
         return None
@@ -168,7 +163,11 @@ def build_user_prompt(symbol, market, timeframe, market_ctx, events):
             f"Current context: last_close={market_ctx['last_close']}, "
             f"ATR={market_ctx['atr']}, "
             f"return_1_candle_pct={market_ctx.get('return_1_candle_pct')}, "
-            f"return_4_candles_pct={market_ctx.get('return_4_candles_pct')}"
+            f"return_4_candles_pct={market_ctx.get('return_4_candles_pct')}, "
+            f"absolute_move_atr={market_ctx.get('absolute_move_atr')}, "
+            f"relative_volume_20_median={market_ctx.get('relative_volume_20_median')}, "
+            f"price_shock_candidate={market_ctx.get('price_shock_candidate')}, "
+            f"volume_shock_candidate={market_ctx.get('volume_shock_candidate')}"
         )
     else:
         lines.append("Current market context: unavailable")
@@ -353,7 +352,7 @@ def evaluate_symbol(symbol, market, timeframe, events):
             "reasoning": parsed.get("reasoning"),
             "invalidation_condition": parsed.get("invalidation_condition"),
             "time_horizon": parsed.get("time_horizon"),
-            "trade_timing": ("wait_for_reaction" if any(risk_categories(e.get("headline")) for e in events) else parsed.get("trade_timing")),
+            "trade_timing": ("wait_for_reaction" if market_ctx.get("price_shock_candidate") or market_ctx.get("volume_shock_candidate") or any(risk_categories(e.get("headline")) for e in events) else parsed.get("trade_timing")),
         })
         stored = 1
         logger.info(
