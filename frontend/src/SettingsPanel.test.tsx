@@ -78,6 +78,9 @@ describe("SettingsPanel", () => {
   it("saves Telegram credentials as JSON (regression: a text/plain body made FastAPI answer 422)", async () => {
     window.localStorage.setItem("token", "admin-session");
     const puts: Array<{ contentType: string | null; body: unknown }> = [];
+    let resolveInitialStatus!: (response: Response) => void;
+    const initialStatus = new Promise<Response>(resolve => { resolveInitialStatus = resolve; });
+    let statusCalls = 0;
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input), "http://localhost").pathname;
       const method = init?.method ?? "GET";
@@ -93,7 +96,7 @@ describe("SettingsPanel", () => {
         return json({ status: "ok" });
       }
       if (path === "/api/settings/status") return json({ database: { status: "ok", tables: {} }, heartbeats: [], binance: {}, system: {} });
-      if (path === "/api/telegram/status") return json({ configured: true, deliveryAuthorized: false, delivery_authorized: false, chatId: "-100123456789", hasToken: true });
+      if (path === "/api/telegram/status") return statusCalls++ === 0 ? initialStatus : json({ configured: true, deliveryAuthorized: true, delivery_authorized: true, chatId: "1487656060", hasToken: true });
       if (path.startsWith("/api/auth/audit-logs")) return json({ items: [] });
       if (path === "/api/settings/services") return json({ services: [] });
       if (path === "/api/users") return json({ users: [] });
@@ -104,6 +107,10 @@ describe("SettingsPanel", () => {
 
     fireEvent.change(await screen.findByPlaceholderText("e.g. 1487656060"), { target: { value: " 1487656060 " } });
     fireEvent.click(screen.getByLabelText("Authorize Telegram message delivery"));
+    resolveInitialStatus(new Response(JSON.stringify({configured: true, deliveryAuthorized: false, delivery_authorized: false, chatId: "-100123456789", hasToken: true}), {headers: {"content-type": "application/json"}}));
+    expect(await screen.findByText("-100123456789")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("e.g. 1487656060")).toHaveValue(" 1487656060 ");
+    expect(screen.getByLabelText("Authorize Telegram message delivery")).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Save to Database" }));
 
     expect(await screen.findByText("Telegram credentials saved to encrypted database storage.")).toBeInTheDocument();
