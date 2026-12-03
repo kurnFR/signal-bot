@@ -33,6 +33,7 @@ def test_scheduler_disabled_by_default_and_explicit_gate(monkeypatch):
 
 def test_scheduler_uses_hourly_durable_key_and_fresh_input(monkeypatch):
     monkeypatch.setenv(scheduler.FLAG, "1")
+    monkeypatch.setattr(scheduler, "risk_delivery_enabled", Mock(return_value=True))
     auth = Mock(return_value=True)
     fetch = Mock(return_value=[row()])
     monkeypatch.setattr(scheduler, "is_telegram_delivery_authorized", auth)
