@@ -143,3 +143,46 @@ def test_failed_disposition_rolls_back_position(monkeypatch):
     conn.rollback.assert_called_once()
     conn.commit.assert_not_called()
     alert.assert_not_called()
+
+
+def test_exact_overlay_config_roundtrip_in_isolated_mariadb():
+    import uuid
+    from db.db import get_pool, get_active_news_paper_config
+    try:
+        conn = get_pool().get_connection()
+    except Exception:
+        pytest.skip("MariaDB unavailable")
+    symbol = "ZZNEWS" + uuid.uuid4().hex[:10].upper()
+    isolated = False
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT DATABASE()")
+            isolated = cur.fetchone()[0] == "signal_bot_test"
+            if not isolated:
+                pytest.skip("Requires isolated signal_bot_test")
+            cur.execute("""INSERT INTO paper_configs
+                (symbol,market,timeframe,strategy_name,is_active,allocated_capital,risk_per_trade_pct,telegram_enabled)
+                VALUES (%s,'futures','1h','news_ai_overlay',0,1234,0.5,0)""",(symbol,))
+            config_id = cur.lastrowid
+            conn.commit()
+            assert get_active_news_paper_config(symbol,"futures","1h") is None
+            cur.execute("UPDATE paper_configs SET is_active=1 WHERE id=%s",(config_id,))
+            conn.commit()
+            config = get_active_news_paper_config(symbol,"futures","1h")
+            assert config["id"] == config_id
+            assert float(config["allocated_capital"]) == 1234
+            assert not config["telegram_enabled"]
+            assert get_active_news_paper_config(symbol,"spot","1h") is None
+            locked = get_active_news_paper_config(symbol,"futures","1h",connection=conn)
+            assert locked["id"] == config_id
+            conn.rollback()
+            cur.execute("UPDATE paper_configs SET archived_at=UTC_TIMESTAMP() WHERE id=%s",(config_id,))
+            conn.commit()
+            assert get_active_news_paper_config(symbol,"futures","1h") is None
+    finally:
+        conn.rollback()
+        if isolated:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM paper_configs WHERE symbol=%s AND strategy_name='news_ai_overlay'",(symbol,))
+                conn.commit()
+        conn.close()
