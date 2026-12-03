@@ -9,10 +9,11 @@ ai/news_strategy_engine.py and ai/news_execution.py, run as separate
 long-running processes. See docs/NEWS_AI.md.
 """
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Path, Request
+from typing import Literal
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel
 
-from db.db import get_recent_news_signals, get_recent_news_events, get_news_overlay_stats
+from db.db import get_recent_news_signals, get_recent_news_events, get_news_overlay_stats, get_recent_news_risk_evaluations
 from db.news_ai_control import (
     dismiss_news_signal, get_settings_detail, reset_settings, set_settings,
 )
@@ -47,6 +48,25 @@ def news_events(limit: int = 30):
     except Exception as e:
         logger.error("news_events failed (%s)", type(e).__name__)
         raise HTTPException(status_code=500, detail="Failed to load news events")
+
+
+RiskStatus = Literal["watch_only", "market_data_unavailable", "model_output_unavailable",
+                     "no_directional_signal", "model_candidate"]
+
+
+@router.get("/risk-evaluations")
+def news_risk_evaluations(
+    limit: int = Query(50, ge=1, le=100),
+    symbol: str | None = Query(None, min_length=1, max_length=20, pattern=r"^[A-Za-z0-9]+$"),
+    status: RiskStatus | None = None,
+    before_id: int | None = Query(None, gt=0),
+):
+    """Read persisted evidence only. No model calls, execution or Telegram."""
+    try:
+        return get_recent_news_risk_evaluations(limit, symbol, status, before_id)
+    except Exception as e:
+        logger.error("news_risk_evaluations failed (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Failed to load News AI risk evaluations")
 
 
 class NewsAISettingsRequest(BaseModel):
