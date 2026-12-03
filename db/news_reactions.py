@@ -41,3 +41,50 @@ def store_reaction(evaluation_id, observed_ms, result):
             ON DUPLICATE KEY UPDATE evaluation_id = VALUES(evaluation_id)
         """, (evaluation_id, observed, result["status"], json.dumps(result, allow_nan=False)))
         conn.commit()
+
+
+def reaction_performance(days=30, symbol=None, timeframe=None, now=None):
+    """Bounded calendar window; only watch evaluations, never synthetic P&L."""
+    from datetime import timedelta
+    from ai.news_reaction_performance import summarize_reaction_groups
+    if type(days) is not int or not 1 <= days <= 90:
+        raise ValueError("days must be between 1 and 90")
+    now = now or datetime.now(timezone.utc)
+    end = now.astimezone(timezone.utc).replace(tzinfo=None)
+    start = end - timedelta(days=days)
+    clauses = ["e.status = 'watch_only'", "e.evaluated_at >= %s", "e.evaluated_at <= %s"]
+    params = [start, end]
+    if symbol:
+        clauses.append("e.symbol = %s")
+        params.append(symbol.upper())
+    if timeframe:
+        clauses.append("e.timeframe = %s")
+        params.append(timeframe)
+    sql = """
+        SELECT symbol, market, timeframe, COUNT(*) AS evaluations,
+            SUM(bias IN ('long','short')) AS directional,
+            SUM(bias = 'neutral') AS neutral,
+            SUM(bias NOT IN ('long','short','neutral')) AS unknown_bias,
+            SUM(reaction_status IS NOT NULL) AS observed,
+            SUM(CASE WHEN bias IN ('long','short') AND reaction_status = 'aligned' THEN 1 ELSE 0 END) AS aligned,
+            SUM(CASE WHEN bias IN ('long','short') AND reaction_status = 'opposed' THEN 1 ELSE 0 END) AS opposed,
+            SUM(CASE WHEN bias IN ('long','short') AND reaction_status = 'no_material_move' THEN 1 ELSE 0 END) AS flat_directional,
+            SUM(CASE WHEN reaction_status = 'insufficient_data' THEN 1 ELSE 0 END) AS insufficient_data,
+            SUM(CASE WHEN bias IN ('long','short') AND reaction_status IN ('aligned','opposed','no_material_move') THEN 1 ELSE 0 END) AS directional_observed
+        FROM (
+            SELECT e.symbol, e.market, e.timeframe,
+                   COALESCE(JSON_UNQUOTE(JSON_EXTRACT(e.model_output, '$.bias')), '') AS bias,
+                   r.status AS reaction_status
+            FROM news_risk_evaluations e
+            LEFT JOIN news_risk_reactions r ON r.evaluation_id = e.id AND r.observed_at <= %s
+            WHERE """ + " AND ".join(clauses) + """
+        ) AS observations
+        GROUP BY symbol, market, timeframe
+        ORDER BY symbol, market, timeframe
+    """
+    with _owned_cursor(get_pool().get_connection(), dictionary=True) as cur:
+        cur.execute(sql, (end, *params))
+        summary = summarize_reaction_groups(cur.fetchall())
+    return {**summary, "days": days, "start_at": start.replace(tzinfo=timezone.utc).isoformat(),
+            "end_at": end.replace(tzinfo=timezone.utc).isoformat(),
+            "scope": "watch_evaluations_only", "execution_authorized": False}
