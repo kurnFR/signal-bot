@@ -20,3 +20,13 @@ def test_freshness_boundaries():
     assert not fresh_news({"published_at": "invalid"}, NOW)
     assert not fresh_news({}, NOW)
     assert fresh_news({"published_at": NOW.isoformat()}, NOW)
+
+def test_closed_candle_freshness():
+    from ai.news_risk import fresh_closed_candle
+    assert fresh_closed_candle(0, "1m", 60000)
+    assert not fresh_closed_candle(0, "1m", 59999)
+    assert fresh_closed_candle(0, "1m", 239999)
+    assert not fresh_closed_candle(0, "1m", 240000)
+    assert not fresh_closed_candle(None, "1m", 60000)
+    assert not fresh_closed_candle(0, "invalid", 60000)
+    assert fresh_closed_candle(0, "1h", 3600000)
