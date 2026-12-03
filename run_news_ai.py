@@ -17,6 +17,7 @@ import threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from collectors.news_poller import run as news_poller_run
+from collectors.news_primary_sources import run as primary_sources_run
 from collectors.econ_calendar_poller import run as econ_calendar_run
 from ai.news_strategy_engine import run as news_strategy_run
 from ai.news_execution import run as news_execution_run
@@ -55,6 +56,7 @@ def main():
 
     workers = [
         ("news_poller", news_poller_run),
+        ("news_primary_sources", primary_sources_run),
         ("econ_calendar_poller", econ_calendar_run),
         ("news_strategy_engine", news_strategy_run),
         ("news_execution", news_execution_run),
