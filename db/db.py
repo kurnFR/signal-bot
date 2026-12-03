@@ -893,18 +893,19 @@ def get_recent_news_risk_evaluations(limit=50, symbol=None, status=None, before_
         raise ValueError("limit must be between 1 and 100")
     clauses, params = [], []
     if symbol:
-        clauses.append("symbol = %s")
+        clauses.append("e.symbol = %s")
         params.append(symbol.strip().upper())
     if status:
-        clauses.append("status = %s")
+        clauses.append("e.status = %s")
         params.append(status)
     if before_id is not None:
-        clauses.append("id < %s")
+        clauses.append("e.id < %s")
         params.append(int(before_id))
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    sql = ("SELECT id, symbol, market, timeframe, candle_close_ms, evaluated_at, "
-           "evidence, model_output, status FROM news_risk_evaluations"
-           + where + " ORDER BY id DESC LIMIT %s")
+    sql = ("SELECT e.id, e.symbol, e.market, e.timeframe, e.candle_close_ms, e.evaluated_at, "
+           "e.evidence, e.model_output, e.status, r.result AS reaction "
+           "FROM news_risk_evaluations e LEFT JOIN news_risk_reactions r ON r.evaluation_id = e.id"
+           + where + " ORDER BY e.id DESC LIMIT %s")
     conn = get_pool().get_connection()
     with _owned_cursor(conn, dictionary=True) as cur:
         cur.execute(sql, (*params, limit + 1))
@@ -912,7 +913,7 @@ def get_recent_news_risk_evaluations(limit=50, symbol=None, status=None, before_
     has_more = len(rows) > limit
     rows = rows[:limit]
     for row in rows:
-        for field in ("evidence", "model_output"):
+        for field in ("evidence", "model_output", "reaction"):
             if isinstance(row[field], (str, bytes)):
                 row[field] = json.loads(row[field])
         stamp = row["evaluated_at"]
