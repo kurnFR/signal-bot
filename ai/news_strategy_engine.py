@@ -300,21 +300,20 @@ def parse_model_output(text):
 
     if not isinstance(parsed, dict):
         return None
-    if parsed.get("bias") not in VALID_BIAS:
+    if not isinstance(parsed.get("bias"), str) or parsed["bias"] not in VALID_BIAS:
         logger.warning(f"Model returned invalid bias: {parsed.get('bias')}")
         return None
-    try:
-        confidence = int(parsed.get("confidence"))
-    except (TypeError, ValueError):
+    confidence = parsed.get("confidence")
+    if type(confidence) is not int:
         logger.warning(f"Model returned non-integer confidence: {parsed.get('confidence')}")
         return None
     if not (0 <= confidence <= 100):
         logger.warning(f"Model confidence out of range: {confidence}")
         return None
-    if parsed.get("time_horizon") not in VALID_TIME_HORIZON:
-        parsed["time_horizon"] = None
-    if parsed.get("trade_timing") not in VALID_TRADE_TIMING:
-        parsed["trade_timing"] = None
+    if not isinstance(parsed.get("time_horizon"), str) or parsed["time_horizon"] not in VALID_TIME_HORIZON:
+        return None
+    if not isinstance(parsed.get("trade_timing"), str) or parsed["trade_timing"] not in VALID_TRADE_TIMING:
+        return None
 
     parsed["confidence"] = confidence
     return parsed
@@ -342,7 +341,8 @@ def evaluate_symbol(symbol, market, timeframe, events):
     if market_ctx is not None and parsed["confidence"] >= min_confidence and parsed["bias"] != "neutral":
         # Link the signal to the most recent/highest-signal event in the
         # batch (macro events, if present, take priority as the likely driver).
-        primary_event = next((e for e in events if e["category"] == "macro_calendar"), events[0])
+        primary_event = next((e for e in events if e["category"] == "crypto_news" and risk_categories(e.get("headline"))), None)
+        primary_event = primary_event or next((e for e in events if e["category"] == "macro_calendar"), events[0])
         insert_news_ai_signal({
             "news_event_id": primary_event["id"],
             "symbol": symbol,
