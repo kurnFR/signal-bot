@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel
 
 from db.db import get_recent_news_signals, get_recent_news_events, get_news_overlay_stats, get_recent_news_risk_evaluations
+from db.news_reactions import reaction_performance
 from db.news_ai_control import (
     dismiss_news_signal, get_settings_detail, reset_settings, set_settings,
 )
@@ -67,6 +68,20 @@ def news_risk_evaluations(
     except Exception as e:
         logger.error("news_risk_evaluations failed (%s)", type(e).__name__)
         raise HTTPException(status_code=500, detail="Failed to load News AI risk evaluations")
+
+
+@router.get("/risk-performance")
+def news_risk_performance(
+    days: int = Query(30, ge=1, le=90),
+    symbol: str | None = Query(None, min_length=1, max_length=20, pattern=r"^[A-Za-z0-9]+$"),
+    timeframe: str | None = Query(None, pattern=r"^[1-9][0-9]{0,2}[mhdw]$"),
+):
+    """Watch prediction diagnostics, not paper or realized trading results."""
+    try:
+        return reaction_performance(days, symbol, timeframe)
+    except Exception as e:
+        logger.error("news_risk_performance failed (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Failed to load News AI risk performance")
 
 
 class NewsAISettingsRequest(BaseModel):
