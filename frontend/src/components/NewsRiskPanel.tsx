@@ -93,7 +93,7 @@ export function NewsRiskPanel() {
         <p>Reaction evidence is observational only; it does not verify a news claim or authorize execution.</p>
         <p>AI bias: {label(row.model_output?.bias)} · Confidence: {metric(row.model_output?.confidence)}</p>
         <p>{typeof row.model_output?.reasoning === "string" ? row.model_output.reasoning : "No model reasoning available."}</p>
-        <ul>{sources.map((source, i) => <li key={i}>{typeof source.headline === "string" ? source.headline : "Unknown headline"} — {label(source.source)}</li>)}</ul>
+        <ul>{sources.map((source, i) => <li key={i}>{typeof source.headline === "string" ? source.headline : "Unknown headline"} — {label(source.source)}{record(source.provenance) && <small> · {label(source.provenance.origin_kind)} · Reported host: {label(source.provenance.article_host)} · Claim not verified</small>}</li>)}</ul>
       </details>;
     })}
     {page && <div><button type="button" className="button button-secondary" disabled={query.cursor === null} onClick={() => setQuery(q => ({...q, cursor: null}))}>Latest risk evaluations</button>{" "}
