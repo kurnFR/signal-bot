@@ -330,3 +330,39 @@ is still provider-reported, not independently verified. Crypto risk watches
 and wait-for-reaction signals remain blocked from execution; publication
 reference matches, manual attestations and diagnostic reaction alignment do
 not authorize trades. No real-money orders are supported by this change.
+
+
+### Exchange-reported liquidation observations (migration 047)
+
+Optional observer: `NEWS_BYBIT_LIQUIDATIONS_ENABLED=1` (default off).
+Uses the public linear WebSocket on the documented Bybit mainnet endpoint;
+no API key, account actions, orders, or fallback to bypass access restrictions.
+Initial allowlist BTCUSDT and ETHUSDT. Protocol reference:
+https://bybit-exchange.github.io/docs/v5/websocket/public/all-liquidation
+and https://bybit-exchange.github.io/docs/v5/ws/connect.
+
+The exchange reports liquidated position side, executed size and bankruptcy
+price; Buy means liquidated long and Sell means liquidated short. Price is
+not the actual execution price. Size multiplied by bankruptcy price is
+explicitly a USDT valuation proxy, not realized loss or executed notional.
+Migration 047 stores timestamped observations separately from the deprecated
+Binance liquidation table and estimated heatmaps. Exact frame retransmissions
+are idempotent; identical items inside a frame are preserved. No unique
+exchange event ID is supplied, so deduplication across distinct frames
+cannot be guaranteed.
+
+The bounded 1h sample includes only records received by the closed-candle
+cutoff, up to 500 rows. Overflow, empty data and invalid evidence are reported
+as unknown, never extrapolated. Stream reconnects, incomplete subscriptions
+or ingestion delays may create gaps; coverage and global liquidation totals
+remain unknown even if individual observations are present. News AI prompt,
+snapshot, Modern UI and risk digest distinguish exchange-reported observations
+from inferred liquidation or causal claims. No change to execution policy.
+
+Before activation: apply migration on staging, verify existing account grants,
+test documented endpoint from CMS without bypassing restrictions, confirm
+subscription acknowledgement and application ping/pong, compare real received
+messages with stored side/size/price/timestamp values, exercise pause and
+reconnect, and establish retention and disk budget. Keep disabled if access,
+data quality, or reconciliation is not demonstrated. No new systemd unit or
+database identity is needed for the News AI supervisor.
