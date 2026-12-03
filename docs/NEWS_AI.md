@@ -172,8 +172,7 @@ Messages distinguish unverified news, observed metrics and unknown actual
 liquidations, with no entry instructions or execution authorization. No new
 Telegram credentials, users, destinations or systemd services are required.
 A rollout must update the scheduler and dispatcher together and keep the new
-flag disabled until operator acceptance. The environment flag is not yet a
-Modern UI toggle. No production messages are sent by unit tests.
+flag disabled until operator acceptance. The environment flag remains a hard ceiling; the Modern UI toggle is a separate saved operator preference. No production messages are sent by unit tests.
 
 
 ### Source provenance and watch observation performance
@@ -204,3 +203,20 @@ Modern UI includes a separate on-demand observation performance panel with
 This is forward-observation diagnostics, not a point-in-time backtest or
 calibrated probability estimate. Related news/pairs can be correlated; raw
 sample counts must not be interpreted as independent statistical trials.
+
+
+### Risk alert operator preference (migration 044)
+
+The admin News AI guardrails include a Telegram Market Risk Watch checkbox.
+The saved value is disabled by default (including missing/NULL overrides and
+reset to defaults). Both the scheduler and the dispatcher require the
+environment ceiling, saved opt-in and existing explicit global Telegram
+authorization. The dispatcher checks the current value on its own database
+session before transport; a preference change cannot recall an already
+dispatched message. Unavailable settings fail closed.
+
+Deployment must apply migration 044 before enabling the feature. Verify SELECT
+on news_ai_settings for the existing dispatcher account, and normal settings
+write privileges for the existing application identity; do not create an
+additional production user. Keep the environment ceiling and saved preference
+disabled until separately authorized. This does not change trading permissions.
