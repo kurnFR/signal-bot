@@ -35,3 +35,24 @@ def test_risk_endpoint_rbac_is_read_only():
         assert _role_allowed("GET", "/api/news/risk-evaluations", role)
         assert not _role_allowed("POST", "/api/news/risk-evaluations", role)
         assert not _role_allowed("DELETE", "/api/news/risk-evaluations", role)
+
+
+def test_performance_route_validation_and_rbac(monkeypatch):
+    from web.app import _role_allowed
+    calls = []
+    def fetch(*args):
+        calls.append(args)
+        return {"totals": {}, "groups": [], "execution_authorized": False}
+    monkeypatch.setattr(news_routes, "reaction_performance", fetch)
+    app = FastAPI()
+    app.include_router(news_routes.router)
+    client = TestClient(app)
+    endpoint = "/api/news/risk-performance"
+    assert client.get(endpoint + "?days=7&symbol=BTCUSDT&timeframe=1h").status_code == 200
+    assert calls == [(7, "BTCUSDT", "1h")]
+    for query in ("days=0", "days=91", "timeframe=invalid", "symbol=BTC%2FUSDT"):
+        assert client.get(endpoint + "?" + query).status_code == 422
+    assert len(calls) == 1
+    for role in ("viewer", "trader", "admin"):
+        assert _role_allowed("GET", endpoint, role)
+        assert not _role_allowed("POST", endpoint, role)
