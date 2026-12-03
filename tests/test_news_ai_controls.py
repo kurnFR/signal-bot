@@ -90,6 +90,16 @@ def test_partial_update_and_per_field_reset():
         nac.set_settings(stop_atr_mult=None, updated_by="tester")
         assert nac.get_effective_settings()["stop_atr_mult"] == nac._defaults()["stop_atr_mult"]
         assert nac.get_effective_settings()["tp_r_swing"] == 4
+        from db.news_risk_delivery import risk_delivery_enabled
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"NEWS_RISK_TELEGRAM_ENABLED": "1"}):
+            assert risk_delivery_enabled() is False
+            nac.set_settings(risk_telegram_enabled=1, updated_by="tester")
+            assert nac.get_settings_detail()["risk_telegram_enabled"] == 1
+            assert risk_delivery_enabled() is True
+            nac.set_settings(risk_telegram_enabled=None, updated_by="tester")
+            assert risk_delivery_enabled() is False
+
     finally:
         nac.reset_settings()
 
