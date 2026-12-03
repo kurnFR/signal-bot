@@ -55,3 +55,21 @@ def test_matching_does_not_verify_claim_or_use_future_retrieval():
     assert publication_matches(event, [{**row,"retrieved_at": NOW+timedelta(seconds=1)}], NOW) == []
     assert publication_matches({**event,"url":"https://other.example/a"}, [row], NOW) == []
     assert publication_matches({**event,"url":None,"headline":TITLE}, [row], NOW)[0]["match"] == "title_only"
+
+
+def test_latest_available_revision_supersedes_old_headline():
+    original = {**parse_feed("bitcoin_core", rss(), NOW)[0], "id":7}
+    revised = {**original, "id":8, "headline":"Corrected advisory",
+               "retrieved_at": NOW+timedelta(minutes=1)}
+    event = {"headline":TITLE, "url":URL, "published_at":NOW}
+    assert publication_matches(event, [revised, original], NOW)[0]["match"] == "reference_and_title"
+    matches = publication_matches(event, [original, revised], NOW+timedelta(minutes=2))
+    assert len(matches) == 1 and matches[0]["publication_id"] == 8
+    assert matches[0]["match"] == "reference_only"
+    assert publication_matches({**event,"url":None}, [original,revised], NOW+timedelta(minutes=2)) == []
+
+def test_reference_match_prioritized_over_title_only():
+    row = {**parse_feed("bitcoin_core", rss(), NOW)[0], "id":7}
+    title_only = {**row,"id":8,"url":"https://bitcoincore.org/other/"}
+    event = {"headline":TITLE,"url":URL,"published_at":NOW}
+    assert publication_matches(event,[title_only,row],NOW)[0]["publication_id"] == 7
