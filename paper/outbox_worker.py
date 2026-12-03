@@ -38,6 +38,7 @@ from paper.outbox_store import (
     format_entry_message,
     format_exit_message,
 )
+from db.news_risk_delivery import risk_delivery_enabled
 from notifications.telegram_notifier import (
     EXPLICIT_OUTBOX_DELIVERY_DATABASES,
     get_telegram_outbox_authorization,
@@ -932,7 +933,7 @@ class OutboxWorker:
         if is_risk_digest:
             payload = event.get("payload") or {}
             expiry = payload.get("news_risk_expires_at") if isinstance(payload, dict) else None
-            if (os.getenv("NEWS_RISK_TELEGRAM_ENABLED", "").strip() != "1"
+            if (not risk_delivery_enabled(self.session_mgr.s_lock)
                     or not is_telegram_delivery_authorized(require_explicit_setting=True)
                     or type(expiry) is not int or time.time() >= expiry):
                 self.session_mgr.mark_dead(event_id, claim_token, "Risk digest disabled, unauthorized or expired")
