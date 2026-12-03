@@ -174,3 +174,33 @@ Telegram credentials, users, destinations or systemd services are required.
 A rollout must update the scheduler and dispatcher together and keep the new
 flag disabled until operator acceptance. The environment flag is not yet a
 Modern UI toggle. No production messages are sent by unit tests.
+
+
+### Source provenance and watch observation performance
+
+The evaluator records collector origin (aggregator, media RSS, calendar
+provider, or unknown), the reported article/feed hosts and explicit
+`claim_verified=false`. These are provenance labels, not proof of publisher
+identity, independent corroboration, or factual verification. No source URL
+is fetched automatically. Crypto evaluations remain observation-only.
+
+Authenticated users can read `GET /api/news/risk-performance`, with a 1–90 day
+evaluation window, optional symbol and timeframe filters. The report groups
+persisted watch evaluations by symbol, market and timeframe; reactions recorded
+after the requested observation cutoff are excluded. Counts are pooled before
+calculating totals, rather than averaging pair percentages.
+
+- Observation coverage = stored reaction count / watch evaluation count.
+  Insufficient-data outcomes count as processed observations, not predictions scored.
+- Material-only alignment = aligned / (aligned + opposed).
+- Directional alignment including flat = aligned / (aligned + opposed + flat
+  directional predictions).
+- Neutral, unobserved and insufficient-data predictions are excluded from the
+  directional denominator and reported separately. A zero denominator yields null.
+- No synthetic trades, P&L, or execution authorization are created by this report.
+
+Modern UI includes a separate on-demand observation performance panel with
+7/30/90 day and pair filters, group counts, coverage and sample sizes.
+This is forward-observation diagnostics, not a point-in-time backtest or
+calibrated probability estimate. Related news/pairs can be correlated; raw
+sample counts must not be interpreted as independent statistical trials.
