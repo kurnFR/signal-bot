@@ -35,7 +35,8 @@ def build_risk_evaluation(symbol, market, timeframe, events, context, parsed, mi
                             "scheduled_at": scheduled.isoformat() if scheduled else None,
                             "risk_candidates": risk_categories(event.get("headline")),
                             "group_evidence": evidence_summary(group),
-                            "provenance": source_provenance(event)})
+                            "provenance": source_provenance(event),
+                            "primary_matches": event.get("primary_matches", [])})
     return {"evaluation_key": key, "symbol": symbol, "market": market, "timeframe": timeframe,
             "candle_close_ms": candle_close, "evaluated_at": now.replace(tzinfo=None),
             "evidence": {"event_ids": ids, "sources": sources, "market_context": context,
