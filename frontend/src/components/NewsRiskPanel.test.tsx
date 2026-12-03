@@ -9,6 +9,8 @@ describe("NewsRiskPanel", () => {
     const response = { evaluations: [{ id: 42, symbol: "BTCUSDT", market: "futures", timeframe: "1h",
       status: "watch_only", evaluated_at: "2026-12-03T12:00:00Z", candle_close_ms: null,
       evidence: { verification: "unverified", market_context: { return_1_candle_pct: -4, oi_change_1h_pct: null },
+        liquidation_evidence: {status:"partial_observations", observed_records:2, long_records:1, short_records:1,
+          long_size_at_bankruptcy_price_usdt:100, short_size_at_bankruptcy_price_usdt:200},
         sources: [{ headline: "Quantum concern", source: "rss_news" }] }, model_output: null }], next_before_id: 42 };
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify(response), {
       headers: { "content-type": "application/json" }
@@ -20,6 +22,9 @@ describe("NewsRiskPanel", () => {
     const row = await screen.findByText("BTCUSDT");
     fireEvent.click(row);
     expect(screen.getByText("Quantum concern — rss news")).toBeInTheDocument();
+    expect(screen.getByText("Bybit reported liquidation observations (1h)")).toBeInTheDocument();
+    expect(screen.getByText(/Coverage unknown/)).toBeInTheDocument();
+    expect(screen.getByText(/Global actual liquidations: Unknown/)).toBeInTheDocument();
     expect(screen.getAllByText("Unknown").length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText("Risk symbol"), {target: {value: "btcUSDT"}});
     fireEvent.change(screen.getByLabelText("Risk status"), {target: {value: "watch_only"}});
