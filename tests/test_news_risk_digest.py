@@ -57,3 +57,11 @@ def test_scheduler_saved_opt_in_required(monkeypatch):
     db = Mock()
     assert scheduler.queue_risk_digest(db, 3700) is False
     db.enqueue_telegram_outbox_event.assert_not_called()
+
+
+def test_digest_reports_partial_bybit_observations_not_global_total():
+    item = row()
+    item["evidence"]["market_context"]["liquidation_evidence"] = {"status": "partial_observations", "observed_records": 2}
+    text = format_risk_digest([item])
+    assert "Actual liquidation: Unknown (global total)" in text
+    assert "Bybit reported records (1h): 2.000; coverage unknown" in text
