@@ -106,6 +106,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration("041_remove_rdt_tables", "migrate_remove_rdt_tables.sql", "Rename rdt_telegram_outbox to telegram_outbox and drop rdt_trades, rdt_strategy_stats, rdt_strategy_lifecycle, bot_control"),
     Migration("042_news_risk_evaluations", "migrate_news_risk_evaluations.sql", "Persist News AI risk evaluation evidence"),
     Migration("043_news_risk_reactions", "migrate_news_risk_reactions.sql", "Store terminal post-evaluation price reactions"),
+    Migration("044_news_risk_delivery_control", "migrate_news_risk_delivery_control.sql", "Add explicit risk digest delivery opt-in"),
 )
 
 
