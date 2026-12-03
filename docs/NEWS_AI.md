@@ -220,3 +220,29 @@ on news_ai_settings for the existing dispatcher account, and normal settings
 write privileges for the existing application identity; do not create an
 additional production user. Keep the environment ceiling and saved preference
 disabled until separately authorized. This does not change trading permissions.
+
+
+### Manual source evidence review (migration 045)
+
+Administrators can record an attributed assessment of one specific crypto
+news report in an immutable risk evaluation. Provide a reference HTTPS URL,
+specific claim, excerpt and rationale; choose supports, contradicts or
+inconclusive. References are stored as reported text and never fetched by the
+server. The reviewer must actually inspect the original source independently.
+The system does not authenticate the reference publisher or establish that
+the excerpt is accurate.
+
+The admin-only GET/POST /api/news/risk-reviews/{evaluation_id} endpoints
+store and list operator attestations, with bounded ID pagination. Event IDs
+must occur in the original snapshot; identical submissions by the same
+reviewer are idempotent. Subsequent reviews are append-only, not replacements.
+The review is tied to the specific claim and is not an automated factual
+verification of the whole report. The review ID, reviewer identity and outcome
+are recorded in the audit trail.
+
+The Modern UI exposes the review form and history in each crypto evaluation
+for administrators only. Reviews do not rewrite old evidence, change model
+confidence, set claim_verified, promote strategies, or authorize paper or live
+execution. Automated retrieval of vetted primary sources and claim-specific
+verification remain outstanding. Apply migration 045 and verify privileges
+for the existing application account before rollout.
