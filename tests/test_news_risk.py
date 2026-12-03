@@ -25,8 +25,22 @@ def test_closed_candle_freshness():
     from ai.news_risk import fresh_closed_candle
     assert fresh_closed_candle(0, "1m", 60000)
     assert not fresh_closed_candle(0, "1m", 59999)
-    assert fresh_closed_candle(0, "1m", 239999)
-    assert not fresh_closed_candle(0, "1m", 240000)
+    assert fresh_closed_candle(0, "1m", 134999)
+    assert not fresh_closed_candle(0, "1m", 135000)
     assert not fresh_closed_candle(None, "1m", 60000)
     assert not fresh_closed_candle(0, "invalid", 60000)
     assert fresh_closed_candle(0, "1h", 3600000)
+
+
+def test_observed_market_shocks_and_unknown_volume():
+    from ai.news_risk import observed_market_risk
+    result = observed_market_risk([100, 100, 100, 100, 95], [10] * 20 + [40], 2)
+    assert result["return_1_candle_pct"] == -5
+    assert result["price_shock_candidate"] is True
+    assert result["relative_volume_20_median"] == 4
+    assert result["volume_shock_candidate"] is True
+    missing = observed_market_risk([100] * 5, [], 2)
+    assert missing["relative_volume_20_median"] is None
+    assert missing["volume_shock_candidate"] is None
+    assert observed_market_risk([100] * 5, [], float("inf")) is None
+    assert observed_market_risk([100, 100, 100, 100, 0], [], 2) is None
