@@ -134,6 +134,22 @@ def _compute_trade(symbol, market, timeframe, bias, time_horizon):
     }
 
 
+def _entry_window(signal, event, now_ms):
+    """First UTC-grid execution candle strictly after the frozen model decision."""
+    timeframe = signal.get("timeframe")
+    interval = duration_ms(timeframe)
+    created = utc_timestamp(signal.get("created_at"))
+    scheduled = utc_timestamp(event.get("scheduled_at"))
+    if not interval or not timeframe.endswith(("m", "h", "d")) or created is None or scheduled is None or created < scheduled:
+        return "invalid", None
+    expected = (math.floor(created.timestamp()*1000) // interval + 1) * interval
+    if now_ms < expected:
+        return "pending", expected
+    if now_ms - expected > min(PAPER_ENTRY_MAX_DELAY_MS, interval-1):
+        return "expired", expected
+    return "ready", expected
+
+
 def _next_open_trade(signal, event, proposed):
     """Never enter on an already closed signal bar or before the model decision."""
     interval = duration_ms(signal.get("timeframe"))
@@ -147,10 +163,8 @@ def _next_open_trade(signal, event, proposed):
     try:
         opened = int(candle["open_time"])
         now_ms = int(time.time() * 1000)
-        if (opened != proposed["candle_open_time"] + interval
-                or opened % interval != 0 and signal["timeframe"].endswith(("m", "h"))
-                or math.ceil(created.timestamp()*1000) > opened
-                or not 0 <= now_ms-opened <= min(PAPER_ENTRY_MAX_DELAY_MS, interval-1)):
+        state, expected = _entry_window(signal, event, now_ms)
+        if state != "ready" or opened != expected or opened != proposed["candle_open_time"] + interval:
             return None
         opening = float(candle["open"])
         current = float(candle["close"])
@@ -255,6 +269,14 @@ def process_signal(signal):
         mark_news_signal_acted(signal["id"], skip_reason=f"circuit_breaker:{breaker_msg}")
         return False
 
+    state, _ = _entry_window(signal, event, int(time.time() * 1000))
+    if state == "pending":
+        release_news_signal_claim(signal["id"])
+        return False
+    if state != "ready":
+        mark_news_signal_acted(signal["id"], skip_reason="fresh_entry_unavailable")
+        return False
+
     trade = _compute_trade(symbol, market, timeframe, signal["bias"], signal.get("time_horizon"))
     if trade is None:
         logger.warning(f"{symbol}: signal #{signal['id']} skipped -- market data/ATR unavailable")
@@ -288,7 +310,7 @@ def process_signal(signal):
                 return False
             now_ms = int(time.time() * 1000)
             entry_time = trade["candle_open_time"]
-            if not 0 <= now_ms - entry_time <= min(PAPER_ENTRY_MAX_DELAY_MS, duration_ms(timeframe)-1):
+            if _entry_window(signal, event, now_ms) != ("ready", entry_time) or not lock.is_owned():
                 conn.rollback()
                 mark_news_signal_acted(signal["id"], skip_reason="fresh_entry_unavailable")
                 return False
