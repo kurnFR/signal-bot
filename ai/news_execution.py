@@ -53,12 +53,13 @@ from config import (
 )
 from db.db import (
     get_unacted_news_signals, get_news_event, mark_news_signal_acted,
-    count_news_trades_opened_today, get_technical_paper_config, ensure_overlay_paper_config,
+    count_news_trades_opened_today, get_active_news_paper_config, fetch_latest_open_candle, get_pool,
     fetch_ohlcv_with_features_df, heartbeat, claim_news_signal, release_news_signal_claim,
 )
 from backtest.accounting import apply_entry_slippage
 from config import BACKTEST_SLIPPAGE_PCT
-from paper.engine import get_active_positions, insert_paper_position, OVERLAY_STRATEGIES
+from paper.engine import get_active_positions, insert_paper_position, OVERLAY_STRATEGIES, PAPER_ENTRY_MAX_DELAY_MS, PaperEngineAdvisoryLock
+from ai.news_reaction import duration_ms
 from paper.circuit_breaker import check_circuit_breakers
 from notifications.telegram_notifier import send_news_signal_alert
 
@@ -133,6 +134,43 @@ def _compute_trade(symbol, market, timeframe, bias, time_horizon):
     }
 
 
+def _next_open_trade(signal, event, proposed):
+    """Never enter on an already closed signal bar or before the model decision."""
+    interval = duration_ms(signal.get("timeframe"))
+    created = utc_timestamp(signal.get("created_at"))
+    scheduled = utc_timestamp(event.get("scheduled_at"))
+    if not interval or created is None or scheduled is None or created < scheduled:
+        return None
+    candle = fetch_latest_open_candle(signal["symbol"], signal["market"], signal["timeframe"])
+    if not candle:
+        return None
+    try:
+        opened = int(candle["open_time"])
+        now_ms = int(time.time() * 1000)
+        if (opened != proposed["candle_open_time"] + interval
+                or opened % interval != 0 and signal["timeframe"].endswith(("m", "h"))
+                or math.ceil(created.timestamp()*1000) > opened
+                or not 0 <= now_ms-opened <= min(PAPER_ENTRY_MAX_DELAY_MS, interval-1)):
+            return None
+        opening = float(candle["open"])
+        current = float(candle["close"])
+        if not all(math.isfinite(v) and v > 0 for v in (opening, current)):
+            return None
+        direction = proposed["direction"]
+        entry = apply_entry_slippage(opening, direction, BACKTEST_SLIPPAGE_PCT)
+        settings = get_effective_settings()
+        distance = proposed["atr_at_signal"] * settings["stop_atr_mult"]
+        reward = distance * settings.get(f"tp_r_{signal.get('time_horizon')}", NEWS_AI_DEFAULT_TP_R_MULTIPLE)
+        sign = 1 if direction == "LONG" else -1
+        stop, target = entry-sign*distance, entry+sign*reward
+        if not all(math.isfinite(v) and v > 0 for v in (entry, stop, target, distance, reward)):
+            return None
+        return {**proposed, "entry_price": entry, "stop_loss": stop, "take_profit": target,
+                "current_close": current, "candle_open_time": opened}
+    except (TypeError, ValueError, KeyError, OverflowError):
+        return None
+
+
 def process_signal(signal):
     """Process one signal with an atomic DB claim.
 
@@ -153,6 +191,9 @@ def process_signal(signal):
     event = get_news_event(signal["news_event_id"]) if signal.get("news_event_id") else None
     if not event or (event.get("category") == "crypto_news" and not fresh_news(event, datetime.now(timezone.utc))):
         mark_news_signal_acted(signal["id"], skip_reason="missing_or_stale_news_event")
+        return False
+    if event.get("category") not in {"crypto_news", "macro_calendar"}:
+        mark_news_signal_acted(signal["id"], skip_reason="unsupported_news_category")
         return False
     if signal.get("bias") not in {"long", "short"}:
         mark_news_signal_acted(signal["id"], skip_reason="invalid_bias")
@@ -187,6 +228,15 @@ def process_signal(signal):
         mark_news_signal_acted(signal["id"], skip_reason="reaction_confirmation_unavailable")
         return False
 
+    cfg = get_active_news_paper_config(symbol, market, timeframe)
+    if cfg is None:
+        mark_news_signal_acted(signal["id"], skip_reason="inactive_news_overlay_config")
+        return False
+    confidence = signal.get("confidence")
+    if type(confidence) is not int or not get_effective_settings()["min_confidence"] <= confidence <= 100:
+        mark_news_signal_acted(signal["id"], skip_reason="invalid_or_low_confidence")
+        return False
+
     if _has_open_technical_position(symbol, market, timeframe):
         logger.info(f"{symbol}: signal #{signal['id']} blocked -- technical strategy already has an open position")
         mark_news_signal_acted(signal["id"], skip_reason="confluence_blocked")
@@ -211,33 +261,73 @@ def process_signal(signal):
         mark_news_signal_acted(signal["id"], skip_reason="market_data_unavailable")
         return False
 
-    technical_cfg = get_technical_paper_config(symbol, market, timeframe)
-    if technical_cfg:
-        allocated_capital = technical_cfg["allocated_capital"]
-        risk_per_trade_pct = technical_cfg["risk_per_trade_pct"]
-    else:
-        mark_news_signal_acted(signal["id"], skip_reason="inactive_technical_config")
+    trade = _next_open_trade(signal, event, trade)
+    if trade is None:
+        mark_news_signal_acted(signal["id"], skip_reason="fresh_entry_unavailable")
         return False
 
-    ensure_overlay_paper_config(symbol, market, timeframe, STRATEGY_NAME, allocated_capital, risk_per_trade_pct)
-    cfg = {
-        "symbol": symbol, "market": market, "timeframe": timeframe,
-        "strategy_name": STRATEGY_NAME,
-        "allocated_capital": allocated_capital, "risk_per_trade_pct": risk_per_trade_pct,
-    }
-
-    new_id = insert_paper_position(cfg, trade, trade["current_close"], trade["candle_open_time"])
+    # Serialize with the regular paper engine, then recheck the exact deployment
+    # under row lock; a paused/archived config cannot be silently recreated.
+    with PaperEngineAdvisoryLock() as lock:
+        if not lock.is_owned():
+            release_news_signal_claim(signal["id"])
+            return False
+        conn = get_pool().get_connection()
+        try:
+            current_cfg = get_active_news_paper_config(symbol, market, timeframe, connection=conn)
+            if current_cfg is None or current_cfg["id"] != cfg["id"]:
+                conn.rollback()
+                mark_news_signal_acted(signal["id"], skip_reason="inactive_news_overlay_config")
+                return False
+            # Recheck risk limits and entry freshness after acquiring the engine lock.
+            if (not check_circuit_breakers()[0]
+                    or count_news_trades_opened_today(STRATEGY_NAME) >= get_effective_settings()["max_trades_per_day"]
+                    or _has_open_technical_position(symbol, market, timeframe)):
+                conn.rollback()
+                mark_news_signal_acted(signal["id"], skip_reason="paper_guardrail_changed")
+                return False
+            now_ms = int(time.time() * 1000)
+            entry_time = trade["candle_open_time"]
+            if not 0 <= now_ms - entry_time <= min(PAPER_ENTRY_MAX_DELAY_MS, duration_ms(timeframe)-1):
+                conn.rollback()
+                mark_news_signal_acted(signal["id"], skip_reason="fresh_entry_unavailable")
+                return False
+            # Atomically bind position creation and disposition to the claimed signal.
+            with conn.cursor(dictionary=True) as cur:
+                cur.execute("SELECT acted_on, processing_at FROM news_ai_signals WHERE id=%s FOR UPDATE", (signal["id"],))
+                claimed = cur.fetchone()
+                if not claimed or claimed["acted_on"] or not claimed["processing_at"]:
+                    conn.rollback()
+                    return False
+                cur.execute("SELECT 1 FROM paper_trades WHERE config_id=%s AND entry_time=%s LIMIT 1",
+                            (current_cfg["id"], entry_time))
+                duplicate = cur.fetchone() is not None
+                new_id = None if duplicate else insert_paper_position(
+                    current_cfg, trade, trade["current_close"], entry_time, connection=conn)
+                cur.execute("""UPDATE news_ai_signals SET acted_on=1, processing_at=NULL,
+                            paper_position_id=%s, skip_reason=%s WHERE id=%s AND acted_on=0""",
+                            (new_id, None if new_id else "duplicate_or_exposure_blocked", signal["id"]))
+                if cur.rowcount != 1:
+                    conn.rollback()
+                    return False
+            conn.commit()
+            cfg = current_cfg
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
     if not new_id:
         logger.info(f"{symbol}: signal #{signal['id']} -- insert_paper_position reported a duplicate/no-op")
-        mark_news_signal_acted(signal["id"], skip_reason="duplicate_position")
         return False
 
-    mark_news_signal_acted(signal["id"], paper_position_id=new_id)
     logger.info(
         f"{symbol}: OPENED news_ai_overlay position #{new_id} ({trade['direction']}) "
         f"from signal #{signal['id']} (confidence={signal['confidence']})"
     )
     try:
+        if not cfg.get("telegram_enabled"):
+            return True
         send_news_signal_alert(
             symbol=symbol, market=market, timeframe=timeframe, direction=trade["direction"],
             entry_price=trade["entry_price"], stop_loss=trade["stop_loss"], take_profit=trade["take_profit"],
