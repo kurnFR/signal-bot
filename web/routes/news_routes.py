@@ -87,6 +87,7 @@ def news_risk_performance(
 class NewsAISettingsRequest(BaseModel):
     model_config = {"extra": "forbid", "strict": True}
 
+    risk_telegram_enabled: int | None = None
     min_confidence: int | None = None
     max_trades_per_day: int | None = None
     stop_atr_mult: float | None = None
