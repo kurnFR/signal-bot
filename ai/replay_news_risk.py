@@ -46,8 +46,10 @@ def main(argv=None):
             raise ValueError
     except ValueError:
         parser.error("Require a nonfuture offset-aware cutoff, days 1–90, limit 1–500, and valid symbol")
+    cutoff_ms = int(cutoff.timestamp()*1000)
+    cutoff = datetime.fromtimestamp(cutoff_ms / 1000, timezone.utc)
     rows = load_watches(cutoff, args.days, args.limit, args.symbol.upper() if args.symbol else None)
-    report = summarize_replay(rows, int(cutoff.timestamp()*1000), reaction_candles, args.limit)
+    report = summarize_replay(rows, cutoff_ms, reaction_candles, args.limit)
     print(json.dumps(report, allow_nan=False, indent=2))
 
 if __name__ == "__main__":
