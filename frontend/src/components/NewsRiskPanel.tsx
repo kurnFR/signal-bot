@@ -78,6 +78,7 @@ export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
     {page && page.evaluations.map(row => {
       const ctx = record(row.evidence.market_context) ? row.evidence.market_context : {};
       const sources = Array.isArray(row.evidence.sources) ? row.evidence.sources.filter(record) : [];
+      const l = record(row.evidence.liquidation_evidence) ? row.evidence.liquidation_evidence : null;
       return <details key={row.id} className="panel">
         <summary><strong>{row.symbol}</strong> · {row.market} · {row.timeframe} · {label(row.status)} · {stamp(row.evaluated_at)}</summary>
         <p>Verification: {label(row.evidence.verification)} · Closed candle: {stamp(row.candle_close_ms)}</p>
@@ -90,16 +91,13 @@ export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
           ].map(([name, value]) => <article className="metric-card" key={name}><div className="metric-top">{name}</div><div className="metric-value">{value}</div></article>)}
         </div>
         <p>Global actual liquidations: Unknown. Estimated heatmaps are not executed liquidation evidence.</p>
-        {record(row.evidence.liquidation_evidence) && (() => {
-          const l = row.evidence.liquidation_evidence;
-          return <section>
+        {l && <section>
             <h3>Bybit reported liquidation observations (1h)</h3>
             <p>Coverage unknown · {label(l.status)} · Last event: {typeof l.last_event_ms === "number" ? stamp(l.last_event_ms) : "Unknown"}</p>
             <p>Observed records: {metric(l.observed_records)} · Long: {metric(l.long_records)} · Short: {metric(l.short_records)}</p>
             <p>Size × bankruptcy price proxy (USDT): Long {metric(l.long_size_at_bankruptcy_price_usdt)} · Short {metric(l.short_size_at_bankruptcy_price_usdt)}</p>
             <small>Not executed notional, complete market totals, or evidence of news causation.</small>
-          </section>;
-        })()}
+          </section>}
         <p>Post-evaluation reaction: {row.reaction ? label(row.reaction.status) : "Not observed"}. {row.reaction && <>Direction: {label(row.reaction.direction)} · Return: {metric(row.reaction.return_pct, "%")} · Move: {metric(row.reaction.move_atr, " ATR")}</>}</p>
         <p>Reaction evidence is observational only; it does not verify a news claim or authorize execution.</p>
         <p>AI bias: {label(row.model_output?.bias)} · Confidence: {metric(row.model_output?.confidence)}</p>
