@@ -3,7 +3,9 @@ import math
 import re
 
 def duration_ms(timeframe):
-    match = re.fullmatch(r"([1-9][0-9]*)([mhdw])", timeframe or "")
+    if not isinstance(timeframe, str) or len(timeframe) > 8:
+        return None
+    match = re.fullmatch(r"([1-9][0-9]*)([mhdw])", timeframe)
     return int(match[1]) * {"m": 60000, "h": 3600000, "d": 86400000, "w": 604800000}[match[2]] if match else None
 
 def observe_reaction(rows, evaluated_ms, as_of_ms, timeframe, atr, bias):
@@ -27,7 +29,9 @@ def observe_reaction(rows, evaluated_ms, as_of_ms, timeframe, atr, bias):
         if len(selected) != 3:
             return unknown
         first = int(selected[0]["open_time"])
-        if first >= evaluated_ms + duration:
+        # Intraday exchange candles must be aligned to UTC interval boundaries.
+        # Weekly candles have a different epoch anchor; retain cadence checks.
+        if first >= evaluated_ms + duration or (timeframe.endswith(("m", "h")) and first % duration != 0):
             return unknown
         for i, row in enumerate(selected):
             start, end = int(row["open_time"]), int(row["close_time"])
