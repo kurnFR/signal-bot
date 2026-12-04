@@ -268,6 +268,8 @@ AUTHENTICATED_READ_PATHS = (
     "/api/news/events",
     "/api/news/risk-evaluations",
     "/api/news/risk-performance",
+    "/api/news/confirmation-history",
+    "/api/news/confirmation-history/{run_id}",
     "/api/research/retailbot2/positions",
     "/api/research/retailbot2/trades",
     "/api/research/retailbot2/stats",
