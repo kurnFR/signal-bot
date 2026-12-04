@@ -73,3 +73,11 @@ def test_digest_reports_dated_etf_flow_and_newer_unknown_day():
     text = format_risk_digest([item])
     assert "US spot ETF reported flow: -1250000.000 USD (2026-12-03); newer day unknown" in text
     assert "Execution: NOT AUTHORIZED" in text
+
+
+def test_digest_keeps_exchange_net_flow_unknown_when_whale_observed():
+    item = row()
+    item["evidence"]["market_context"]["whale_evidence"] = {"status":"partial_observations","observed_records":2}
+    text = format_risk_digest([item])
+    assert "Whale Alert records (1h): 2.000; exchange net flow unknown" in text
+    assert "Execution: NOT AUTHORIZED" in text
