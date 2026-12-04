@@ -866,3 +866,48 @@ Next validate public WebSocket schema/connectivity on CMS staging,
 reconcile API closedPnl/fee with position lifecycle and actual funding
 and ledger records, then add durable discovery history, tracked-wallet
 controls and an explicitly coverage-aware performance dashboard.
+
+
+### Hyperliquid funding and position lifecycle diagnostics (migration 054)
+
+Run only against the approved isolated signal_bot_test environment:
+
+```bash
+HYPERLIQUID_WALLET_CAPTURE_ENABLED=1 python -m wallet_tracker.research_hyperliquid ledger --wallet <public-address>
+```
+
+This explicit one-shot command shares the monitor advisory lock, respects
+the wallet_tracker pause control, and requests userFunding and
+userNonFundingLedgerUpdates for the same last 24-hour interval. Each
+response has a 2,000-row application bound and conservative local request
+weight reservation of 120. The first provider error aborts the command;
+there is no automatic retry or recurring ledger polling. Migration 054
+archives both responses in one content-addressed receipt with observed
+timestamps, scope, caps and summary. Overlapping receipts are not summed.
+Funding totals are provider-reported signed USDC by native perp coin;
+ambiguous repeated (time, hash, coin) identities suppress the totals.
+Nonfunding deltas are retained with their reported type, not converted to
+profit or signed cash flows. Unified account/spot/builder DEX balance
+attribution is not established. Empty funding is unknown, not proof of
+zero cost. No funding completeness or net cash-flow certification.
+
+The existing performance command also reconstructs observed flat-to-flat
+episodes with weighted-average entry using exact rational arithmetic.
+It compares reconstructed gross, modeled gross minus reported fees
+(including rebates), and the provider closedPnl sum within an explicit
+0.00001 USDC diagnostic tolerance. Output rounded to 8 decimal places.
+Starting-open and ending-open episodes and flips are not treated as
+completed episodes. Any ambiguous same-millisecond order or discontinuity
+disqualifies that coin from episode diagnostics. This does not prove
+history completeness; even a coherent chain can omit a flat-to-flat
+round trip. No funding allocation to episodes, ROI, certified net PnL,
+win rate, profit factor, or rank eligibility. The provider API example
+and frontend PnL definition do not establish identical field semantics;
+actual live fill/ledger reconciliation remains required.
+
+Official references:
+https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals
+https://hyperliquid.gitbook.io/hyperliquid-docs/trading/entry-price-and-pnl
+https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits
+
+No production deployment, paid provider requirement, trading, or alerts.
