@@ -5,6 +5,7 @@ Provider-reported closedPnl and fee are presented separately; funding,
 transfers, starting equity and complete trade lifecycle are not established.
 """
 from decimal import Decimal, localcontext
+from wallet_tracker.hyperliquid_lifecycle import reconstruct_episodes
 from wallet_tracker.hyperliquid_public import decimal_value, wallet_address, COIN
 
 MAX_ROWS=10000
@@ -49,5 +50,6 @@ def summarize_fills(wallet, rows, start_ms, end_ms, coin=None):
                 ("reported_closed_pnl_usdc","reported_fees_usdc","observed_notional_usdc")}
         return {**result,"status":"observed_partial_history","observed_fills":len(rows),
                 **{k:format(v,"f") for k,v in totals.items()},
+                "lifecycle":reconstruct_episodes(rows),
                 "pairs":[{"coin":asset,**{k:format(v,"f") if isinstance(v,Decimal) else v
                          for k,v in group.items()}} for asset,group in sorted(groups.items())]}
