@@ -32,6 +32,7 @@ from ai.news_futures_evidence import summarize_open_interest
 from ai.news_risk_snapshot import build_risk_evaluation
 from ai.news_primary_match import publication_matches
 from ai.news_evidence_fusion import fuse_evidence
+from ai.news_market_provenance import capture_read
 from ai.news_liquidation_evidence import summarize_liquidations
 from db.news_liquidations import recent_liquidation_observations
 from db.news_etf_flows import latest_etf_flows
@@ -144,9 +145,11 @@ def _funding_context(symbol, as_of_ms):
     try:
         rows = fetch_settled_funding_events(symbol, as_of_ms - 12 * 3600000, as_of_ms)
         if rows:
-            stamp, _, rate = rows[-1]
+            stamp, mark_price, rate = rows[-1]
             return {"settled_funding_rate": rate, "settled_funding_event_ms": stamp,
-                    "funding_age_seconds": (as_of_ms - stamp) / 1000}
+                    "funding_age_seconds": (as_of_ms - stamp) / 1000,
+                    "settled_funding_mark_price": mark_price, "funding_read_completed_ms": int(time.time()*1000),
+                    "funding_ingestion_time_known": False}
     except Exception as exc:
         logger.warning("Funding evidence unavailable for %s: %s", symbol, exc)
     return {"settled_funding_rate": None, "settled_funding_event_ms": None,
@@ -195,6 +198,7 @@ def _whale_context(symbol, cutoff_ms):
 def _market_context(symbol, market, timeframe):
     try:
         df = fetch_ohlcv_with_features_df(symbol, market, timeframe, closed_only=True, limit=50)
+        read_ms = int(time.time() * 1000)
         if df is None or len(df) < 5:
             return None
         latest = df.iloc[-1]
@@ -209,7 +213,8 @@ def _market_context(symbol, market, timeframe):
         as_of_ms = min(int(latest["close_time"]), int(time.time() * 1000))
         funding = _funding_context(symbol, as_of_ms)
         oi = _open_interest_context(symbol, as_of_ms)
-        return {**metrics, **funding, **oi, "liquidation_evidence": _liquidation_context(symbol, as_of_ms), "etf_evidence": _etf_context(symbol, as_of_ms), "whale_evidence": _whale_context(symbol, as_of_ms), "candle_close_ms": as_of_ms, "last_close": float(latest["close"]), "atr": float(atr)}
+        receipt = capture_read(df.tail(21).to_dict("records"), symbol, market, timeframe, read_ms, kind="initial_context")
+        return {**metrics, **funding, **oi, "market_read_receipt": receipt, "liquidation_evidence": _liquidation_context(symbol, as_of_ms), "etf_evidence": _etf_context(symbol, as_of_ms), "whale_evidence": _whale_context(symbol, as_of_ms), "candle_close_ms": as_of_ms, "last_close": float(latest["close"]), "atr": float(atr)}
     except Exception as e:
         logger.warning(f"Could not fetch market context for {symbol}: {e}")
         return None
