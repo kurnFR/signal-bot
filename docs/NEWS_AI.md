@@ -366,3 +366,33 @@ messages with stored side/size/price/timestamp values, exercise pause and
 reconnect, and establish retention and disk budget. Keep disabled if access,
 data quality, or reconciliation is not demonstrated. No new systemd unit or
 database identity is needed for the News AI supervisor.
+
+
+### Reported US spot ETF flows (migration 048)
+
+Optional collector: NEWS_ETF_FLOWS_ENABLED=1 and SOSO_API_KEY in the server
+environment (both required, disabled by default). Never place credentials in
+source, frontend, URLs or logs. Fixed HTTPS SoSoValue v1 summary-history
+endpoint; BTC and ETH, country_code=US, last 10 observations, hourly polling.
+See https://sosovalue.com/developer/docs/reference/etf-summary-history and
+https://sosovalue.com/developer/docs/guide for the provider contract and quota.
+No redirects or immediate retries; API entitlement and actual response shape
+must be confirmed in staging before enabling.
+
+Migration 048 archives each received batch and preserves revisions, including
+null observations. The query selects the latest batch at or before the
+closed-candle cutoff, never a later revision. Same-day US observations are
+treated as unknown until the next New York calendar day. A previous reported
+trading day's signed USD net flow is shown with its date and retrieval time;
+newer unknown days remain explicit. Older-than-three-hour polls and
+older-than-five-calendar-day flows are suppressed. These initial freshness
+bounds are conservative, not a US exchange holiday calendar or settlement
+guarantee. No missing value is filled from AUM, holdings, trading volume or
+price changes. Zero is retained only when reported as zero.
+
+ETF data are provider-reported, not independently verified; outflows do not
+prove direct spot sales or news causation. Only BTC/ETH target symbols receive
+their corresponding asset evidence. Prompt, immutable snapshots, Modern UI
+and Telegram digest expose the reported value and limitations. No paper/live
+execution authorization changes. Verify provider usage rights, key access,
+quota/backoff, live response reconciliation and data retention before rollout.
