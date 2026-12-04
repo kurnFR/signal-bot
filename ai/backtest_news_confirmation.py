@@ -36,6 +36,26 @@ def load_candles(symbol,market,timeframe,start,end,cutoff):
         """,(symbol,market,timeframe,start,end,cutoff))
         return cur.fetchall()
 
+def run_backtest(symbol, market, timeframe, cutoff, days, limit, settings):
+    """Shared CLI/API read-only service. All scope and settings checked before I/O."""
+    if (not isinstance(cutoff,datetime) or cutoff.tzinfo is None
+            or cutoff > datetime.now(timezone.utc)
+            or type(days) is not int or not 1<=days<=90
+            or type(limit) is not int or not 1<=limit<=500
+            or not isinstance(symbol,str) or not re.fullmatch(r"[A-Za-z0-9]{1,20}",symbol)
+            or market not in ("spot","futures") or timeframe not in TIMEFRAMES):
+        raise ValueError("Invalid research scope or cutoff")
+    settings.validate()
+    ms=int(cutoff.timestamp()*1000)
+    cutoff=datetime.fromtimestamp(ms/1000,timezone.utc)
+    symbol=symbol.upper()
+    rows=load_watches(symbol,market,timeframe,cutoff,days,limit)
+    funding=fetch_settled_funding_events(symbol,ms-days*86400000,ms) if market=="futures" else []
+    result=run_research(rows,symbol,market,timeframe,ms,load_candles,settings,limit,funding)
+    result.update(days=days,start_at=(cutoff-timedelta(days=days)).isoformat(),end_at=cutoff.isoformat())
+    return result
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--symbol",required=True)
@@ -64,13 +84,7 @@ def main(argv=None):
         cutoff=datetime.fromtimestamp(ms/1000,timezone.utc)
     except (ValueError,OverflowError) as exc:
         p.error(str(exc))
-    symbol=a.symbol.upper()
-    rows=load_watches(symbol,a.market,a.timeframe,cutoff,a.days,a.limit)
-    funding=fetch_settled_funding_events(symbol,ms-a.days*86400000,ms) if a.market=="futures" else []
-    result=run_research(rows,symbol,a.market,a.timeframe,ms,load_candles,settings,a.limit,funding)
-    result["days"]=a.days
-    result["start_at"]=(cutoff-timedelta(days=a.days)).isoformat()
-    result["end_at"]=cutoff.isoformat()
+    result=run_backtest(a.symbol,a.market,a.timeframe,cutoff,a.days,a.limit,settings)
     print(json.dumps(result,allow_nan=False,indent=2))
 
 if __name__=="__main__":
