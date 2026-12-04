@@ -29,6 +29,9 @@ def format_risk_digest(rows):
         seen.add(row["symbol"])
         ctx = row["evidence"].get("market_context") or {}
         model = row.get("model_output") or {}
+        whale = ctx.get("whale_evidence")
+        if not isinstance(whale, dict):
+            whale = {}
         etf = ctx.get("etf_evidence")
         if not isinstance(etf, dict):
             etf = {} 
@@ -51,6 +54,8 @@ def format_risk_digest(rows):
             "Headline: " + escape(str(headline or "Unknown")[:200]),
             ("US spot ETF reported flow: " + _number(etf.get("net_flow_usd"), " USD") + " (" + escape(str(etf.get("trading_day") or "Unknown")[:10]) + ")" + ("; newer day unknown" if etf.get("newer_unknown_day") is True else "")
              if etf.get("status") == "provider_reported" else "US spot ETF reported flow: Unknown"),
+            ("Whale Alert records (1h): " + _number(whale.get("observed_records")) + "; exchange net flow unknown"
+             if whale.get("status") == "partial_observations" else "Whale exchange flow: Unknown"),
             "Actual liquidation: Unknown (global total)",
             ("Bybit reported records (1h): " + _number(liquidation.get("observed_records")) + "; coverage unknown"
              if liquidation.get("status") == "partial_observations" else "Bybit observed liquidation records: Unknown"),
