@@ -71,3 +71,35 @@ describe("NewsConfirmationBacktestPanel",()=>{
     expect(await screen.findByRole("alert")).toHaveTextContent("A confirmation backtest is already running");
   });
 });
+
+
+describe("Saved confirmation research",()=>{
+  it("explicitly requests server-side history save, never a client-supplied report",async()=>{
+    const fetch=mockFetch(fixture({saved_run:{id:7,report_sha256:"a".repeat(64),promotion_eligible:false}}));
+    render(<NewsConfirmationBacktestPanel canRun/>);
+    const save=screen.getByLabelText("Save result to research history");
+    expect(save).not.toBeChecked();
+    fireEvent.click(save);
+    run();
+    expect(await screen.findByText(/Saved research run #7/)).toBeInTheDocument();
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({save_result:true});
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty("report");
+  });
+  it("loads a saved report by ID and checksum for comparison",async()=>{
+    const hash="b".repeat(64);
+    const archived=fixture({strategy_name:"news_ai_confirmation_research_v1",promotion_eligible:false,days:7});
+    const fetch=vi.fn().mockImplementation((path:string)=>Promise.resolve(new Response(JSON.stringify(
+      path.endsWith("/7")?{id:7,report_sha256:hash,promotion_eligible:false,report:archived}:
+      {runs:[{id:7,run_key:hash,symbol:"BTCUSDT",market:"futures",timeframe:"15m",cutoff_ms:cutoff,closed_trades:1,net_pnl:10,sample_complete:true}],next_before_id:null,promotion_eligible:false}
+    ),{headers:{"content-type":"application/json"}})));
+    vi.stubGlobal("fetch",fetch);
+    render(<NewsConfirmationBacktestPanel canRun/>);
+    fireEvent.click(screen.getByRole("button",{name:"Load research history"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Open research run 7"}));
+    expect(await screen.findByRole("region",{name:"Archived research details"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Use archived research as baseline"}));
+    expect(screen.getByText("Session comparison baseline")).toBeInTheDocument();
+    expect(screen.getByLabelText(/As-of cutoff/)).toHaveValue(iso);
+    expect(fetch.mock.calls.map(([path])=>path)).toEqual(["/api/news/confirmation-history?limit=20","/api/news/confirmation-history/7"]);
+  });
+});
