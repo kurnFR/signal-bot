@@ -26,6 +26,7 @@ from ai.backtest_news_confirmation import run_backtest
 from ai.news_confirmation_backtest import ResearchSettings
 from db.news_confirmation_research import save_research_report, list_research_reports, get_research_report
 from ai.news_promotion_readiness import assess_promotion_readiness
+from db.news_confirmation_validation import register_plan, get_plan, finalize_plan, ValidationConflict
 from db.db import get_strategy_auto_promotion_policy
 from web.route_audit import audit
 from config import BACKTEST_FEE_PCT, BACKTEST_SLIPPAGE_PCT
@@ -184,6 +185,61 @@ def confirmation_promotion_review(development_run_id: int = Query(..., gt=0),
     except Exception as exc:
         logger.error("confirmation promotion review failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Research readiness review unavailable")
+
+
+class ValidationRegistrationRequest(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
+    development_run_id: int = Field(gt=0)
+    days: int = Field(default=30, ge=7, le=30)
+
+
+@router.post("/confirmation-validation")
+def register_confirmation_validation(req: ValidationRegistrationRequest, request: Request,
+                                     user: dict = Depends(require_role("admin", "trader"))):
+    try:
+        result = register_plan(req.development_run_id, req.days, user["id"])
+        audit(request, "NEWS_CONFIRMATION_VALIDATION_REGISTERED", {"plan_id": result["id"], "protocol_sha256": result["protocol_sha256"]})
+        return result
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Development research run not found")
+    except ValidationConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Development run or validation policy is not eligible for registration")
+    except Exception as exc:
+        logger.error("confirmation validation registration failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Validation registration unavailable")
+
+
+@router.get("/confirmation-validation/{plan_id}")
+def confirmation_validation(plan_id: int = Path(..., gt=0)):
+    try:
+        return get_plan(plan_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Validation plan not found")
+    except Exception as exc:
+        logger.error("confirmation validation lookup failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Validation plan unavailable or integrity check failed")
+
+
+@router.post("/confirmation-validation/{plan_id}/finalize")
+def finalize_confirmation_validation(request: Request, plan_id: int = Path(..., gt=0),
+                                     user: dict = Depends(require_role("admin", "trader"))):
+    if not _research_slot.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="A confirmation research computation is already running")
+    try:
+        result = finalize_plan(plan_id, user["id"])
+        audit(request, "NEWS_CONFIRMATION_VALIDATION_FINALIZED", {"plan_id": plan_id, "result_sha256": result["result_sha256"]})
+        return result
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Validation plan not found")
+    except ValueError:
+        raise HTTPException(status_code=409, detail="Validation not ready, protocol changed or integrity check failed")
+    except Exception as exc:
+        logger.error("confirmation validation finalization failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Validation finalization unavailable")
+    finally:
+        _research_slot.release()
 
 
 class SourceReviewRequest(BaseModel):
