@@ -767,3 +767,47 @@ write, Telegram delivery or paper entry. Next: isolated DB and live
 public endpoint acceptance, bounded incremental polling with coverage
 gaps and retention, funding/ledger reconciliation, authenticated UI and
 per-wallet alert controls. Keep paid providers optional.
+
+
+### Incremental Hyperliquid monitoring (migration 053)
+
+After migrations 052–053 on an approved isolated signal_bot_test database,
+run one cycle explicitly, or add --loop for repeated polling:
+
+```bash
+HYPERLIQUID_WALLET_CAPTURE_ENABLED=1 python -m wallet_tracker.monitor_hyperliquid \
+  --wallet <public-address> --wallet <another-public-address>
+```
+
+Select one to five distinct wallets. Use --loop only in a controlled test
+environment. The first request covers up to 24 hours. Subsequent requests
+start at the previous successful requested end minus five minutes; a
+capped response instead retries from its previous requested start minus
+the overlap, bounded by the same 24-hour lookback. A gap beyond that
+lookback is stored in prior_gap_ms; previous_capped and response_cap_reached
+are separate flags. These are observed request intervals, not guaranteed
+exchange history coverage. A busy account may remain capped despite retry;
+there is no claim of pagination completeness or automatic gap repair.
+
+A shared per-process rolling 60-second local weight budget of 600 reserves
+120 for each userFillsByTime request (worst-case 2,000 rows), and 2 for
+clearinghouseState, before sending, including unsuccessful requests.
+Hyperliquid's documented per-IP budget is 1,200 weight/minute. Other
+clients sharing the IP are outside this limiter. On HTTP 429 the cycle
+stops, respecting Retry-After seconds or HTTP date and a minimum 60-second
+cooldown before the next request. In-memory cooldown does not survive
+process restart. Loop interval is five minutes after each cycle.
+Reference: https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits
+
+The runner checks the existing wallet_tracker pause control and takes a
+test-monitor MariaDB advisory lock. It persists through the same
+lock-owning session after rechecking ownership. Existing standalone
+capture command is a separate operator tool; do not run it concurrently.
+No changes to the DEX worker or its production service. The test heartbeat
+is hyperliquid_wallet_test. Successful fills are first-seen, duplicates
+are idempotent and differing duplicate payloads roll back the batch.
+Provider responses and connectivity still require actual acceptance.
+Wallet discovery, adaptive interval subdivision, wallet funding/ledger
+reconciliation, rank metrics, UI tracking controls, and alert delivery
+remain separate work. No paid key, real order, Telegram or automatic
+production activation.
