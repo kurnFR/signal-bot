@@ -3,6 +3,7 @@ import hashlib
 import json
 from urllib.parse import urlsplit
 from db.db import get_pool, _owned_cursor
+from ai.news_claim_verification import summarize_operator_reviews
 
 def validate_review(outcome, reference_url, claim_text, evidence_excerpt, rationale):
     if outcome not in {"supports", "contradicts", "inconclusive"}:
@@ -64,9 +65,13 @@ def list_source_reviews(evaluation_id, before_id=None, limit=50):
                     "claim_text,evidence_excerpt,rationale FROM news_risk_source_reviews WHERE "
                     + where + " ORDER BY id DESC LIMIT %s", (*params, limit+1))
         rows = cur.fetchall()
+        # Separate bounded scan of all reviews, never infer consensus from one page.
+        cur.execute("SELECT id,event_id,claim_text,outcome FROM news_risk_source_reviews WHERE evaluation_id=%s ORDER BY id LIMIT 201", (evaluation_id,))
+        assessment = summarize_operator_reviews(cur.fetchall())
     more = len(rows) > limit
     rows = rows[:limit]
     for row in rows:
         row["reviewed_at"] = row["reviewed_at"].isoformat() + "Z"
     return {"reviews": rows, "next_before_id": rows[-1]["id"] if more else None,
+            "claim_assessment": assessment,
             "review_kind": "operator_attestation", "execution_authorized": False}
