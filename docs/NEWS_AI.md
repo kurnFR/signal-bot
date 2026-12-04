@@ -990,3 +990,40 @@ Fees remain separate, verified net PnL/ROI/trade win rate and execution
 eligibility remain unavailable. There is no Telegram integration in this
 increment. Discovery and wallet history retention, durable shared provider
 pacing, actual endpoint schema and production acceptance remain open.
+
+### Unified Hyperliquid collector on the isolated test database
+
+Apply migrations through 056 on the approved `signal_bot_test` database and
+save the wallet selection in Wallet Tracking. Start the collector in the
+foreground with the existing Hyperliquid capture opt-in.
+
+```bash
+MYSQL_DATABASE=signal_bot_test HYPERLIQUID_WALLET_CAPTURE_ENABLED=1 python -m wallet_tracker.collect_hyperliquid
+```
+
+The unified runner holds one advisory lock for sequential BTC, ETH, and SOL
+discovery samples, selected-wallet REST reconciliation and the selected-wallet
+WebSocket. Stop any standalone Hyperliquid writer before starting it. Use
+repeatable `--coin` to select discovery assets. Discovery continues with an
+empty wallet selection. A discovered address becomes eligible for monitoring
+after an operator explicitly saves it in the selection.
+
+The WebSocket subscribes to unaggregated public `userFills` for the saved
+addresses. Recent snapshots and updates share the REST fill identity and
+archive. Snapshot replay preserves the original first-seen fill and never
+advances the REST window. After a disconnect the stream resubscribes with
+backoff while REST runs independently. REST reconciles bounded fill windows
+and native-perp position snapshots on a five-minute cycle. It also collects
+matching funding and non-funding ledger windows, with a 15-minute wait
+after each successful ledger receipt. Both REST paths share one local
+weighted budget and respect provider cooldowns. Position and ledger
+snapshots update on the REST cadence.
+
+The runner rechecks selection and pause state before subscribing and
+guards archive commits with the lock, current pause state, and the saved
+revision. Check `hyperliquid_discovery_test`, `hyperliquid_wallet_test`, and
+`hyperliquid_wallet_stream_test` in `collector_heartbeat` for runtime
+status. The Wallet Tracking leaderboard uses archived observations.
+The remaining acceptance work includes reconciliation against live data on
+CMS, retention, shared IP-wide pacing, verified profitability, and Telegram
+and News AI integration.

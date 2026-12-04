@@ -3,11 +3,10 @@ from decimal import Decimal, localcontext
 import time
 import json
 import asyncio
-from wallet_tracker.hyperliquid_public import wallet_address, decimal_value, integer, HASH
+from wallet_tracker.hyperliquid_public import wallet_address, decimal_value, integer, HASH, connect_websocket, WS_URL as URL
 
 COINS=("BTC","ETH","SOL")
 MAX_TRADES=2000
-URL="wss://api.hyperliquid.xyz/ws"
 
 def parse_trades(frame, coin, received_ms):
     if coin not in COINS or not isinstance(frame,dict) or frame.get("channel")!="trades":
@@ -68,17 +67,13 @@ def summarize(trades, coin, minimum_notional="10000", limit=20):
 async def sample(coin, seconds=30, connect=None):
     if coin not in COINS or type(seconds) is not int or not 5<=seconds<=45:
         raise ValueError("Invalid sample bounds")
-    if connect is None:
-        from websockets.legacy.client import Connect
-        class NoRedirect(Connect):
-            def handle_redirect(self,uri):
-                raise ValueError("WebSocket redirect refused")
-        connect=NoRedirect
     sub={"method":"subscribe","subscription":{"type":"trades","coin":coin}}
     trades=[]
     capped=False
-    async with connect(URL,open_timeout=10,close_timeout=5,max_size=1024*1024,
-                       max_queue=16,ping_interval=20,ping_timeout=10) as ws:
+    connection=(connect_websocket(ping_interval=20,ping_timeout=10) if connect is None else
+                connect(URL,open_timeout=10,close_timeout=5,max_size=1024*1024,
+                        max_queue=16,ping_interval=20,ping_timeout=10))
+    async with connection as ws:
         await ws.send(json.dumps(sub))
         ack=json.loads(await asyncio.wait_for(ws.recv(),timeout=10))
         if ack.get("channel")!="subscriptionResponse" or ack.get("data")!=sub:

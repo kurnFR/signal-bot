@@ -5,6 +5,7 @@ A rolling window preserves first-seen fills; gaps/caps are not certified as
 complete history. Never advance a completeness watermark on a capped page.
 """
 import argparse
+from contextlib import closing
 import os
 import json
 import time
@@ -30,19 +31,34 @@ def main(argv=None):
         p.error(str(exc))
     if os.getenv("HYPERLIQUID_WALLET_CAPTURE_ENABLED")!="1":
         p.error("Explicit HYPERLIQUID_WALLET_CAPTURE_ENABLED=1 required")
-    from db.db import get_pool,_owned_cursor
+    from config import MYSQL_CONFIG
+    from db.db import get_pool
     from db.hyperliquid_wallet_reads import store_wallet_read
-    # Initial acceptance tool is restricted to the existing isolated test DB.
-    conn=get_pool().get_connection()
-    with _owned_cursor(conn) as cur:
-        cur.execute("SELECT DATABASE()")
-        if cur.fetchone()[0]!="signal_bot_test":
-            p.error("Capture requires isolated signal_bot_test")
-    client=HyperliquidPublic()
-    try:
-        print(json.dumps(capture(wallet,client,store_wallet_read,int(time.time()*1000)),allow_nan=False))
-    finally:
-        client.close()
+    from wallet_tracker.monitor_hyperliquid import LOCK, owns_lock
+
+    if MYSQL_CONFIG["database"] != "signal_bot_test":
+        p.error("Capture requires MYSQL_DATABASE=signal_bot_test")
+    with closing(get_pool().get_connection()) as conn:
+        with closing(conn.cursor()) as cur:
+            cur.execute("SELECT DATABASE()")
+            if cur.fetchone()[0] != "signal_bot_test":
+                p.error("Capture requires isolated signal_bot_test")
+            cur.execute("SELECT GET_LOCK(%s,0)", (LOCK,))
+            if cur.fetchone()[0] != 1:
+                p.error("Another Hyperliquid test writer holds the collector lock")
+        try:
+            def persist(address,batch,positions):
+                if not owns_lock(conn):
+                    raise RuntimeError("Hyperliquid capture lock lost")
+                return store_wallet_read(address,batch,positions,connection=conn)
+
+            with closing(HyperliquidPublic()) as client:
+                result=capture(wallet,client,persist,int(time.time()*1000))
+                print(json.dumps(result,allow_nan=False))
+        finally:
+            with closing(conn.cursor()) as cur:
+                cur.execute("SELECT RELEASE_LOCK(%s)", (LOCK,))
+                cur.fetchone()
 
 if __name__=="__main__":
     main()

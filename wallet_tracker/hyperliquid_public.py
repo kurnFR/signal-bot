@@ -12,12 +12,23 @@ from email.utils import parsedate_to_datetime
 from datetime import datetime, timezone
 
 URL="https://api.hyperliquid.xyz/info"
+WS_URL="wss://api.hyperliquid.xyz/ws"
 MAX_FILLS=2000
 MAX_BYTES=2*1024*1024
 WINDOW_MS=86400000
 ADDRESS=re.compile(r"0x[a-fA-F0-9]{40}")
 COIN=re.compile(r"[A-Za-z0-9]{1,30}")
 HASH=re.compile(r"0x[a-fA-F0-9]{64}")
+
+def connect_websocket(**options):
+    from websockets.legacy.client import Connect
+
+    class NoRedirect(Connect):
+        def handle_redirect(self, uri):
+            raise ValueError("WebSocket redirect refused")
+
+    return NoRedirect(WS_URL, open_timeout=10, close_timeout=5,
+                      max_size=1024*1024, max_queue=16, **options)
 
 def wallet_address(value):
     if not isinstance(value,str) or not ADDRESS.fullmatch(value):

@@ -3,7 +3,7 @@ import hashlib
 import json
 from contextlib import contextmanager, closing
 from db.db import get_pool,_owned_cursor
-from wallet_tracker.hyperliquid_public import wallet_address
+from wallet_tracker.hyperliquid_public import MAX_FILLS, wallet_address
 
 def _encode(value):
     raw=json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False)
@@ -32,11 +32,7 @@ def latest_wallet_read(wallet, connection):
     connection.commit()
     return row
 
-def store_wallet_read(wallet, batch, positions, *, connection=None):
-    wallet=wallet_address(wallet)
-    fills=batch["fills"]
-    if len(fills)>2000 or batch["history_complete"] is not False:
-        raise ValueError("Invalid fill batch")
+def _insert_fills(cur, wallet, fills, received_ms):
     records=[]
     expected={}
     for fill in fills:
@@ -45,20 +41,38 @@ def store_wallet_read(wallet, batch, positions, *, connection=None):
         if tid in expected:
             raise ValueError("Duplicate fill identity")
         expected[tid]=digest
-        records.append((wallet,tid,fill["coin"],fill["event_ms"],batch["received_ms"],digest,raw))
+        records.append((wallet,tid,fill["coin"],fill["event_ms"],received_ms,digest,raw))
+    if records:
+        cur.executemany("""INSERT INTO hyperliquid_wallet_fills
+            (wallet,tid,coin,event_ms,received_ms,payload_hash,payload)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)
+            ON DUPLICATE KEY UPDATE tid=VALUES(tid)""",records)
+        for i in range(0,len(records),200):
+            ids=list(expected)[i:i+200]
+            cur.execute("SELECT tid,payload_hash FROM hyperliquid_wallet_fills WHERE wallet=%s AND tid IN ("+
+                        ",".join(["%s"]*len(ids))+")",(wallet,*ids))
+            if {int(row["tid"]):row["payload_hash"] for row in cur.fetchall()}!={tid:expected[tid] for tid in ids}:
+                raise ValueError("Conflicting stored fill identity")
+
+
+def store_stream_fills(connection, wallet, fills, received_ms):
+    """Archive WebSocket observations without advancing a REST request window."""
+    wallet = wallet_address(wallet)
+    if len(fills) > MAX_FILLS:
+        raise ValueError("Invalid fill batch")
+    with _write_cursor(connection) as (conn, cur):
+        _insert_fills(cur, wallet, fills, received_ms)
+        conn.commit()
+
+
+def store_wallet_read(wallet, batch, positions, *, connection=None):
+    wallet=wallet_address(wallet)
+    fills=batch["fills"]
+    if len(fills)>MAX_FILLS or batch["history_complete"] is not False:
+        raise ValueError("Invalid fill batch")
     snapshot,_=_encode(positions)
     with _write_cursor(connection) as (conn,cur):
-        if records:
-            cur.executemany("""INSERT INTO hyperliquid_wallet_fills
-                (wallet,tid,coin,event_ms,received_ms,payload_hash,payload)
-                VALUES (%s,%s,%s,%s,%s,%s,%s)
-                ON DUPLICATE KEY UPDATE tid=VALUES(tid)""",records)
-            for i in range(0,len(records),200):
-                ids=list(expected)[i:i+200]
-                cur.execute("SELECT tid,payload_hash FROM hyperliquid_wallet_fills WHERE wallet=%s AND tid IN ("+
-                            ",".join(["%s"]*len(ids))+")",(wallet,*ids))
-                if {int(row["tid"]):row["payload_hash"] for row in cur.fetchall()}!={tid:expected[tid] for tid in ids}:
-                    raise ValueError("Conflicting stored fill identity")
+        _insert_fills(cur,wallet,fills,batch["received_ms"])
         cur.execute("""INSERT INTO hyperliquid_wallet_reads
             (wallet,received_ms,fills_start_ms,fills_end_ms,returned_count,excluded_count,response_cap_reached,position_snapshot,prior_gap_ms,previous_capped)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
@@ -66,7 +80,7 @@ def store_wallet_read(wallet, batch, positions, *, connection=None):
              batch["returned"],batch["excluded"],int(batch["response_cap_reached"]),snapshot,
              batch.get("prior_gap_ms"),None if batch.get("previous_capped") is None else int(batch["previous_capped"])))
         conn.commit()
-    return {"observed_fills":len(records),"history_complete":False,"execution_authorized":False}
+    return {"observed_fills":len(fills),"history_complete":False,"execution_authorized":False}
 
 
 def wallet_performance(wallet, start_ms, end_ms, coin=None):
