@@ -615,3 +615,39 @@ cross-strategy comparable returns, a new confirmation execution adapter
 or automatic promotion. Next acceptance requires prospective verified
 evidence, real candidate-bearing data, holdout results and explicit
 owner review before paper activation.
+
+
+### Scoped automated attribution and promotion readiness review
+
+`news_publication_attribution_v1` verifies only that the same HTTPS URL
+and exact headline (whitespace normalized, punctuation/numbers/case
+preserved) appear in a previously retrieved, allowlisted official
+publication snapshot. The source, scope, host and published/retrieved
+timestamps must be consistent with the evaluation cutoff. A same-URL
+different headline is a metadata mismatch, not evidence that a news claim
+is false. Title-only, untrusted origin, or future retrieval is unverified.
+Multiple inconsistent matching headlines produce a metadata conflict.
+This is not arbitrary natural-language factual verification, independent
+corroboration, proof of causal impact, or a new execution gate. Primary
+feed reachability and actual source reconciliation remain prerequisites.
+
+Operator reviews are additionally summarized by exact claim text and
+event ID. Opposing attestations are never resolved by majority vote; claims
+from different events or differing text remain separate. The all-review
+assessment scans at most 201 records independently of pagination and
+returns review_limit_exceeded if there are more than 200. It is a current
+review summary, not historical evidence as of the original evaluation.
+Both attribution and review assessments are visible in News AI history.
+
+The authenticated read-only GET /api/news/confirmation-promotion-review
+takes two distinct integrity-checked archived research IDs. Checks include
+matching scope/settings, chronologically disjoint windows and evaluation
+IDs, complete samples, configured minimum test trades and profit factor
+from the existing promotion policy, and positive net P&L after recorded
+costs. A later retrospective window does not establish untouched holdout
+status. The diagnostic is always blocked until a prospective locked
+validation contract, verified relevant claims, original market-data
+availability, comparable R-multiple metrics/rank criteria and an approved
+execution adapter exist. Futures funding coverage is an additional
+blocker. No policy changes, promotion, order, trade, alert or new migration.
+The Modern UI review form shows each check and mandatory blocker.
