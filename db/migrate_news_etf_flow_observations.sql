@@ -6,5 +6,5 @@ CREATE TABLE IF NOT EXISTS news_etf_flow_observations (
     received_ms BIGINT NOT NULL,
     net_flow_usd DECIMAL(30,8) NULL,
     UNIQUE KEY uq_news_etf_observation (asset,trading_day,received_ms),
-    KEY idx_news_etf_asof (asset,trading_day,received_ms,id)
+    KEY idx_news_etf_asof (asset,received_ms,trading_day,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
