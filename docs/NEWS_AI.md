@@ -911,3 +911,41 @@ https://hyperliquid.gitbook.io/hyperliquid-docs/trading/entry-price-and-pnl
 https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits
 
 No production deployment, paid provider requirement, trading, or alerts.
+
+
+### Hyperliquid Wallet Tracking workspace (migration 055)
+
+Modern UI → Wallet Tracking → Hyperliquid wallet research. Explicitly
+load the selection and enter up to five public wallet addresses. The
+singleton selection uses optimistic revision checks and transactional
+updates; concurrent stale edits receive HTTP 409. Viewer access is
+read-only, and admin/trader edits require the existing signal_bot_test
+database. The selection is separate from DEX spot tracked_wallets and
+does not enable Telegram, start a service or authorize execution.
+
+After applying migrations in the approved test environment, the operator
+may explicitly run the existing monitor using the saved selection:
+
+```bash
+HYPERLIQUID_WALLET_CAPTURE_ENABLED=1 python -m wallet_tracker.monitor_hyperliquid --selected --loop
+```
+
+The selected-mode worker reloads the list each cycle and checks its
+revision before requests and persistence, as well as the existing wallet
+pause control and advisory lock. An empty selection skips polling. Changes
+take effect on subsequent cycles; an already in-flight HTTP request or a
+write racing a change cannot be atomically revoked. Explicit --wallet
+mode remains separate. No production service is enabled by this feature.
+
+Authenticated GET /api/wallets/hyperliquid/selection reads the configuration.
+Audited PUT updates it with wallet list and expected revision.
+GET /api/wallets/hyperliquid/dashboard reads a single public address,
+optional coin and 1–30 days from the local archive; no provider call.
+It reports observed reported closed PnL/fees, per-coin sums, request
+cap/gap counts, latest position snapshot and freshness, plus bounded
+episode diagnostics (up to 100 displayed episodes). No verified net
+PnL/ROI/ranking or live service status is inferred. The latest position
+snapshot is account-wide, not filtered by the performance coin. Discovery
+remains an explicit CLI sample; no durable discovery catalog, WebSocket
+wallet watch, ledger display, provider reconciliation, alert or production
+acceptance is included in this increment.
