@@ -149,7 +149,7 @@ class HyperliquidPublic:
     def _read(self,body):
         if self.limiter is not None:
             # Reserve worst-case response weight before the request, even on error.
-            self.limiter.reserve(120 if body["type"]=="userFillsByTime" else 2)
+            self.limiter.reserve(120 if body["type"] in ("userFillsByTime","userFunding","userNonFundingLedgerUpdates") else 2)
         started=time.monotonic()
         with self.session.post(URL,json=body,timeout=(5,10),allow_redirects=False,stream=True) as response:
             if response.status_code==429:
@@ -174,3 +174,12 @@ class HyperliquidPublic:
     def positions(self,wallet):
         payload,received=self._read({"type":"clearinghouseState","user":wallet_address(wallet),"dex":""})
         return parse_positions(payload,received)
+
+
+    def ledger(self,wallet,start,end,kind):
+        from wallet_tracker.hyperliquid_ledger import KINDS,parse_ledger
+        wallet=wallet_address(wallet)
+        if kind not in KINDS or type(start) is not int or type(end) is not int or not 0<start<=end or end-start>WINDOW_MS:
+            raise ValueError("Invalid ledger request")
+        payload,received=self._read({"type":kind,"user":wallet,"startTime":start,"endTime":end})
+        return {**parse_ledger(payload,kind,start,end),"received_ms":received}
