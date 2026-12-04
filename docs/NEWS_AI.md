@@ -440,3 +440,38 @@ stored hash/quantity/value/timestamps, exercise reconnect/pause, verify
 existing database permissions, set retention and review sample coverage.
 No new database user, systemd service or paid subscription is required by
 the code change itself; provider access may require a subscription.
+
+
+### Deterministic evidence fusion and reaction research eligibility
+
+Version `news_evidence_fusion_v1` records the separate market, publication,
+funding/OI, ETF, liquidation and whale observations in the frozen evaluation.
+It derives price shock (>=2 ATR), unusual volume (>=3 times prior median),
+price direction and OI direction from numeric evidence. ETF net flow is a
+provider-reported sign on its own trading date; liquidation sides and whale
+transfer categories indicate only that some observations exist. The clocks,
+scopes and limitations of each source remain distinct in the raw snapshot.
+No weighted score, probability, independent-source vote or causal attribution
+is inferred. Repeated exact primary publication IDs count once and still
+do not establish factual claim verification.
+
+The reaction worker records research eligibility alongside its existing
+terminal result. An aligned research candidate requires this versioned
+initial assessment, valid price and volume context, a directional model
+output meeting the frozen confidence threshold, an aligned >=1 ATR move
+over the three contiguous post-evaluation candles, and a timely observation.
+The timing window starts at the existing reaction due time and ends 120
+seconds later. This is an initial, uncalibrated research sampling policy,
+not a profitable-entry rule. Late, incomplete or legacy evidence remains
+ineligible and the rejection reasons are retained. An aligned candidate
+does not certify point-in-time ingestion of historical candle data, verify
+the claim, authorize a paper fill or change live trading permissions.
+There is no migration: the existing evaluation and reaction JSON fields
+carry the additional versioned metadata. The Modern UI and risk digest
+present these assessments, not new trade signals.
+
+Validate prospective coverage and candidate selection, then compare
+cost-aware research backtests using a subsequent execution candle, with
+fees, slippage, and conservative same-bar exit handling. Do not report
+reaction alignment as trading win rate or realized P&L. All crypto watches
+and wait-for-reaction execution paths remain blocked.
