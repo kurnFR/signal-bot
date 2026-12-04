@@ -30,7 +30,8 @@ router = APIRouter(prefix="/api/paper", tags=["paper-trading"])
 
 def _is_known_paper_strategy(strategy_name: str) -> bool:
     name = (strategy_name or "").strip()
-    return name in paper_strategy_registry(STRATEGIES) or name in OVERLAY_STRATEGIES
+    from ai.news_strategy_identity import is_confirmation_research
+    return not is_confirmation_research(name) and (name in paper_strategy_registry(STRATEGIES) or name in OVERLAY_STRATEGIES)
 
 
 def _audit(request: Optional[Request], action: str, details: Dict[str, Any]) -> None:
