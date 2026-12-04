@@ -65,3 +65,11 @@ def test_digest_reports_partial_bybit_observations_not_global_total():
     text = format_risk_digest([item])
     assert "Actual liquidation: Unknown (global total)" in text
     assert "Bybit reported records (1h): 2.000; coverage unknown" in text
+
+
+def test_digest_reports_dated_etf_flow_and_newer_unknown_day():
+    item = row()
+    item["evidence"]["market_context"]["etf_evidence"] = {"status":"provider_reported", "net_flow_usd":-1250000, "trading_day":"2026-12-03", "newer_unknown_day":True}
+    text = format_risk_digest([item])
+    assert "US spot ETF reported flow: -1250000.000 USD (2026-12-03); newer day unknown" in text
+    assert "Execution: NOT AUTHORIZED" in text
