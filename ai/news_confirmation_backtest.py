@@ -15,6 +15,7 @@ from ai.news_evidence_fusion import assess_reaction, RULESET
 from backtest.accounting import (apply_entry_slippage, calculate_position_size,
     resolve_stop_target_exit, calculate_trade_accounting, calculate_funding_cost)
 
+STRATEGY_NAME = "news_ai_confirmation_research_v1"
 TIMEFRAMES = ("1m","5m","15m","1h","4h","1d")
 
 @dataclass(frozen=True)
@@ -221,14 +222,16 @@ def run_research(rows, symbol, market, timeframe, cutoff_ms, fetch_candles, sett
     losses=sum(t["net_pnl"]<0 for t in trades)
     profit=sum(t["net_pnl"] for t in trades if t["net_pnl"]>0)
     loss=-sum(t["net_pnl"] for t in trades if t["net_pnl"]<0)
-    return {"scope":"single_stream_confirmation_research","symbol":symbol,"market":market,
+    return {"scope":"single_stream_confirmation_research","strategy_name":STRATEGY_NAME,
+        "promotion_eligible":False,"symbol":symbol,"market":market,
         "timeframe":timeframe,"cutoff_ms":cutoff_ms,"settings":asdict(settings),
         "execution_authorized":False,"claim_verified":False,
         "point_in_time_candle_availability_proven":False,
         "funding_coverage":"unknown" if market=="futures" else "not_applicable",
         "truncated":len(rows)>limit,"halted_on_incomplete_trade":halted,
         "sample_complete":not halted and len(rows)<=limit,
-        "evaluations":len(seen),"research_candidates":len(candidates),
+        "evaluations":len(seen),"evaluation_ids":sorted(seen),"research_candidates":len(candidates),
+        "candidate_ids":[c["evaluation_id"] for c in sorted(candidates,key=lambda c:(c["entry_ms"],c["observed_ms"],c["evaluation_id"]))],
         "evaluation_dispositions":{k:v for k,v in evaluation_counts.items()},
         "trade_dispositions":{k:v for k,v in counts.items() if k not in evaluation_counts},
         "dispositions":dict(counts),"closed_trades":len(trades),
