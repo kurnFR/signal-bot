@@ -11,6 +11,9 @@ def test_neutral_crypto_is_durable_watch():
     snapshot = build_risk_evaluation("BTCUSDT", "spot", "1h", [EVENT], CTX, PARSED, 75)
     assert snapshot["status"] == "watch_only"
     assert snapshot["evidence"]["verification"] == "unverified"
+    assert snapshot["evidence"]["fusion"]["ruleset"] == "news_evidence_fusion_v1"
+    assert snapshot["evidence"]["fusion"]["claim_verified"] is False
+    assert snapshot["evidence"]["fusion"]["execution_authorized"] is False
     assert snapshot["evidence"]["actual_liquidations"] is None
     assert snapshot["evidence"]["sources"][0]["risk_candidates"] == ["cryptography"]
     assert snapshot["model_output"]["bias"] == "neutral"
