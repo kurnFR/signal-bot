@@ -16,6 +16,7 @@ type Request = {symbol:string,market:string,timeframe:string,as_of:string,days:n
 
 function parseReport(value: unknown, request: Pick<Request,"symbol"|"market"|"timeframe"|"as_of"|"limit">): Report {
   if (!object(value) || value.scope !== "single_stream_confirmation_research" || value.execution_authorized !== false
+    || (value.promotion_eligible !== undefined && value.promotion_eligible !== false)
     || value.symbol !== request.symbol || value.market !== request.market || value.timeframe !== request.timeframe
     || value.cutoff_ms !== Date.parse(request.as_of) || !object(value.settings)
     || !object(value.evaluation_dispositions) || !object(value.trade_dispositions)
@@ -95,7 +96,7 @@ export function NewsConfirmationBacktestPanel({canRun}:{canRun:boolean}) {
       const value=await getJson<unknown>("/api/news/confirmation-history?limit=20"+(cursor===null?"":"&before_id="+cursor),c.signal);
       if(!object(value)||value.promotion_eligible!==false||!Array.isArray(value.runs)||value.runs.length>20
         ||!value.runs.every(x=>object(x)&&count(x.id)&&x.id>0&&typeof x.symbol==="string"&&typeof x.market==="string"
-          &&typeof x.timeframe==="string"&&finite(x.cutoff_ms)&&count(x.closed_trades)&&typeof x.sample_complete==="boolean")
+          &&typeof x.timeframe==="string"&&typeof x.run_key==="string"&&/^[a-f0-9]{64}$/.test(x.run_key)&&finite(x.cutoff_ms)&&count(x.closed_trades)&&typeof x.sample_complete==="boolean")
         ||!(value.next_before_id===null||(count(value.next_before_id)&&value.next_before_id>0)))throw new Error("Invalid history response");
       if(!c.signal.aborted){setHistory(value.runs);setHistoryCursor(value.next_before_id);setHistoryLoaded(true);}
     }catch(e){if(!c.signal.aborted)setHistoryError(e instanceof Error?e.message:"Research history unavailable");}
@@ -158,7 +159,7 @@ export function NewsConfirmationBacktestPanel({canRun}:{canRun:boolean}) {
           {["evaluations","research_candidates","closed_trades","net_pnl_after_recorded_costs","win_rate_pct","profit_factor","max_closed_trade_drawdown_pct","total_fees","recorded_funding_cost"].map(k=><tr key={k}><th scope="row">{k.replaceAll("_"," ")}</th><td>{fmt(baseline[k])}</td><td>{fmt(report?.[k])}</td></tr>)}
           {Object.keys(baseline.settings).map(k=><tr key={"setting-"+k}><th scope="row">{k.replaceAll("_"," ")}</th><td>{fmt(baseline.settings[k])}</td><td>{fmt(report?.settings[k])}</td></tr>)}
         </tbody></table></div>
-        <p>{report&&report!==baseline?(report.symbol===baseline.symbol&&report.market===baseline.market&&report.timeframe===baseline.timeframe&&report.cutoff_ms===baseline.cutoff_ms&&report.start_at===baseline.start_at&&report.sample_complete===true&&baseline.sample_complete===true?"Same scope and cutoff; compare applied settings and sample dispositions before interpreting results. Historical data may have changed between runs.":"Different scope, cutoff or incomplete sample: results are not directly comparable."):"Run another parameter set using the same scope and cutoff."}</p>
+        <p>{report&&report!==baseline?(report.symbol===baseline.symbol&&report.market===baseline.market&&report.timeframe===baseline.timeframe&&report.cutoff_ms===baseline.cutoff_ms&&report.start_at===baseline.start_at&&report.evaluation_limit===baseline.evaluation_limit&&report.sample_complete===true&&baseline.sample_complete===true?"Same scope and cutoff; compare applied settings and sample dispositions before interpreting results. Historical data may have changed between runs.":"Different scope, cutoff or incomplete sample: results are not directly comparable."):"Run another parameter set using the same scope and cutoff."}</p>
         <button type="button" className="button button-secondary" onClick={()=>setBaseline(null)}>Clear comparison baseline</button></section>}
     </>}
     <section aria-label="Saved confirmation research">
@@ -173,7 +174,7 @@ export function NewsConfirmationBacktestPanel({canRun}:{canRun:boolean}) {
       {archived&&<section aria-label="Archived research details"><h4>{String(archived.symbol)} · {String(archived.market)} · {String(archived.timeframe)}</h4>
         <p>Simulated net P&L: {fmt(archived.net_pnl_after_recorded_costs)} · Closed trades: {fmt(archived.closed_trades)} · Win rate: {fmt(archived.win_rate_pct,"%")}</p>
         <details><summary>Archived parameters, dispositions and trades</summary><pre>{JSON.stringify(archived,null,2)}</pre></details>
-        {canRun&&<button type="button" className="button button-secondary" disabled={busy} onClick={()=>{setBaseline(archived);setCutoff(new Date(Number(archived.cutoff_ms)).toISOString());setForm(f=>({...f,symbol:String(archived.symbol),market:String(archived.market),timeframe:String(archived.timeframe),days:String(archived.days??7)}));}}>Use archived research as baseline</button>}
+        {canRun&&<button type="button" className="button button-secondary" disabled={busy} onClick={()=>{setBaseline(archived);setCutoff(new Date(Number(archived.cutoff_ms)).toISOString());setForm(f=>({...f,symbol:String(archived.symbol),market:String(archived.market),timeframe:String(archived.timeframe),days:String(archived.days??7),limit:String(archived.evaluation_limit??100)}));}}>Use archived research as baseline</button>}
       </section>}
     </section>
   </section>;
