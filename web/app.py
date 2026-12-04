@@ -267,6 +267,7 @@ AUTHENTICATED_READ_PATHS = (
     "/api/news/signals",
     "/api/news/events",
     "/api/news/risk-evaluations",
+    "/api/news/risk-reconciliation/{evaluation_id}",
     "/api/news/risk-performance",
     "/api/news/confirmation-history",
     "/api/news/confirmation-validation/{plan_id}",
