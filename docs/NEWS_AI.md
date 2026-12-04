@@ -585,3 +585,33 @@ paper positions or Telegram delivery. No new DB user is needed. Before
 deployment verify migration/grants, archive retention and a backup/restore
 round trip. Cross-strategy comparison and Master Strategy eligibility
 require a separate compatible evidence contract and held-out validation.
+
+
+### Master Strategy catalog integration (research-only)
+
+The existing GET /api/backtest/strategies response now includes a separate
+event_strategies catalog alongside the executable strategies list. Strategy
+Library shows News AI Overlay (news_ai_overlay) and News AI Confirmation
+Research (news_ai_confirmation_research_v1), with navigation to the
+existing News AI research view and, for the overlay only, the existing
+Paper Trading controls. The overlay retains its original per-pair
+paper_configs, activation/report/Telegram preferences and execution rules.
+These links do not create or activate a deployment. The confirmation
+research identity is not a generic candle-rule runner or promotion target.
+No change to existing macro execution eligibility or crypto watch gates.
+
+The identities and conventional inverse aliases are reserved against
+custom strategy creation, updates, legacy imports and worker registry
+shadowing. Research config creation and activation are rejected in
+the paper engine, including batch activation and direct activation by ID;
+entry evaluation skips a research config even if one already exists.
+No cleanup of existing rows is automatic. Before migration/rollout inspect
+custom strategy definitions and paper configurations for identity collisions
+and resolve them explicitly if present. Existing overlay name and rows
+remain unchanged. No additional migration or system service.
+
+Catalog integration does not implement a validated holdout contract,
+cross-strategy comparable returns, a new confirmation execution adapter
+or automatic promotion. Next acceptance requires prospective verified
+evidence, real candidate-bearing data, holdout results and explicit
+owner review before paper activation.
