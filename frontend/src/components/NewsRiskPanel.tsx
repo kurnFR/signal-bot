@@ -81,9 +81,19 @@ export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
       const l = record(row.evidence.liquidation_evidence) ? row.evidence.liquidation_evidence : null;
       const etf = record(row.evidence.etf_evidence) ? row.evidence.etf_evidence : null;
       const whale = record(row.evidence.whale_evidence) ? row.evidence.whale_evidence : null;
+      const fusion = record(row.evidence.fusion) ? row.evidence.fusion : null;
+      const confirmation = record(row.reaction?.confirmation) ? row.reaction.confirmation : null;
       return <details key={row.id} className="panel">
         <summary><strong>{row.symbol}</strong> · {row.market} · {row.timeframe} · {label(row.status)} · {stamp(row.evaluated_at)}</summary>
         <p>Verification: {label(row.evidence.verification)} · Closed candle: {stamp(row.candle_close_ms)}</p>
+        {fusion && <section>
+          <h3>Deterministic evidence assessment</h3>
+          <p>{label(fusion.market_state)} · Price direction: {label(fusion.price_direction)}</p>
+          <p>Open interest: {label(fusion.open_interest_direction)} · ETF reported flow direction: {label(fusion.etf_reported_flow_direction)}</p>
+          <p>Exact publication references: {metric(fusion.exact_primary_reference_count)}</p>
+          {Array.isArray(fusion.observations) && <ul>{fusion.observations.filter((item): item is string => typeof item === "string").map(item => <li key={item}>{label(item)}</li>)}</ul>}
+          <small>Ruleset: {label(fusion.ruleset)}. Not a probability, claim verification or causal conclusion.</small>
+        </section>}
         <div className="metrics-grid">
           {[
             ["Return (1 candle)", metric(ctx.return_1_candle_pct, "%")],
@@ -117,6 +127,12 @@ export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
             <small>Not executed notional, complete market totals, or evidence of news causation.</small>
           </section>}
         <p>Post-evaluation reaction: {row.reaction ? label(row.reaction.status) : "Not observed"}. {row.reaction && <>Direction: {label(row.reaction.direction)} · Return: {metric(row.reaction.return_pct, "%")} · Move: {metric(row.reaction.move_atr, " ATR")}</>}</p>
+        {confirmation && <section>
+          <h3>Reaction research eligibility</h3>
+          <p>{label(confirmation.status)} · Execution not authorized</p>
+          {Array.isArray(confirmation.reasons) && <ul>{confirmation.reasons.filter((item): item is string => typeof item === "string").map(item => <li key={item}>{label(item)}</li>)}</ul>}
+          <small>Historical candle availability at observation time has not been independently proven.</small>
+        </section>}
         <p>Reaction evidence is observational only; it does not verify a news claim or authorize execution.</p>
         <p>AI bias: {label(row.model_output?.bias)} · Confidence: {metric(row.model_output?.confidence)}</p>
         <p>{typeof row.model_output?.reasoning === "string" ? row.model_output.reasoning : "No model reasoning available."}</p>
