@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getJson } from "../lib/api";
+import { NewsMarketReconciliation } from "./NewsMarketReconciliation";
 import { NewsSourceReviewPanel } from "./NewsSourceReviewPanel";
 
 type RiskRow = {
@@ -133,6 +134,9 @@ export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
           {Array.isArray(confirmation.reasons) && <ul>{confirmation.reasons.filter((item): item is string => typeof item === "string").map(item => <li key={item}>{label(item)}</li>)}</ul>}
           <small>Historical candle availability at observation time has not been independently proven.</small>
         </section>}
+        {record(ctx.market_read_receipt)&&<p>Initial market read: {label(ctx.market_read_receipt.status)} · {stamp(ctx.market_read_receipt.read_completed_ms)}</p>}
+        {record(row.reaction?.market_read_receipt)&&<p>Reaction market read: {label(row.reaction.market_read_receipt.status)} · {stamp(row.reaction.market_read_receipt.read_completed_ms)}</p>}
+        <NewsMarketReconciliation key={row.id} evaluationId={row.id} />
         <p>Reaction evidence is observational only; it does not verify a news claim or authorize execution.</p>
         <p>AI bias: {label(row.model_output?.bias)} · Confidence: {metric(row.model_output?.confidence)}</p>
         <p>{typeof row.model_output?.reasoning === "string" ? row.model_output.reasoning : "No model reasoning available."}</p>
