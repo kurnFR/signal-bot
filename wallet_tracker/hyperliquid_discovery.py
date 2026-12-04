@@ -59,7 +59,7 @@ def summarize(trades, coin, minimum_notional="10000", limit=20):
                 group["notional"]+=notional
         ranked=sorted(wallets.items(),key=lambda x:(-x[1]["notional"],x[0]))
         return {"coin":coin,"observed_unique_trades":len(seen),"eligible_wallets":len(ranked),
-                "minimum_trade_notional_usdc":str(minimum),"sample_truncated":len(ranked)>limit,
+                "minimum_trade_notional_usdc":str(minimum),"candidate_limit":limit,"sample_truncated":len(ranked)>limit,
                 "ranking_basis":"observed_trade_activity_only","coverage_complete":False,
                 "profitability_established":False,"execution_authorized":False,
                 "wallets":[{"wallet":w,"observed_trade_count":v["count"],
