@@ -286,6 +286,8 @@ AUTHENTICATED_READ_PATHS = (
     "/api/research/screener/status",
     "/api/research/screener/control",
     "/api/wallets/meta",
+    "/api/wallets/hyperliquid/selection",
+    "/api/wallets/hyperliquid/dashboard",
     "/api/wallets/settings",
     "/api/wallets/status",
     "/api/wallets/positions",
