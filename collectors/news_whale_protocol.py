@@ -2,7 +2,7 @@
 
 Do not attribute exchange deposits to sales. Mixed address legs are ambiguous.
 """
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 import re
 
 ASSET_BY_CHAIN = {"bitcoin":"BTC", "ethereum":"ETH"}
@@ -23,7 +23,8 @@ def _positive(value):
 def _owner(legs):
     if not isinstance(legs,list) or not 1 <= len(legs) <= 100:
         return "ambiguous", None
-    if not all(isinstance(x,dict) for x in legs):
+    if not all(isinstance(x,dict) and all(x.get(k) is None or isinstance(x.get(k),str)
+               for k in ("owner_type","owner")) for x in legs):
         return "ambiguous", None
     # Never assume that an unlabelled address is outside an exchange.
     owners = {(str(x.get("owner_type") or "").strip().lower(),
@@ -41,7 +42,7 @@ def parse_alert(message, channel_id, received_ms):
     if not isinstance(message,dict) or message.get("type")!="alert" or message.get("channel_id")!=channel_id:
         raise ValueError("Unexpected alert identity")
     chain=message.get("blockchain")
-    asset=ASSET_BY_CHAIN.get(chain)
+    asset=ASSET_BY_CHAIN.get(chain) if isinstance(chain,str) else None
     if asset is None or message.get("transaction_type")!="transfer":
         return None
     timestamp=message.get("timestamp")
@@ -85,5 +86,11 @@ def parse_alert(message, channel_id, received_ms):
         direction="from_labelled_exchange"
     else:
         direction="unclassified"
+    with localcontext() as ctx:
+        ctx.prec=50
+        quantity=quantity.quantize(Decimal("0.000000000000000001"))
+        usd=usd.quantize(Decimal("0.01"))
+    if quantity<=0 or quantity>=Decimal("1e20") or usd>=Decimal("1e20"):
+        raise ValueError("Rounded amount outside storage bounds")
     return (chain,tx_hash.lower().removeprefix("0x"),asset,event_ms,received_ms,direction,
-            fk,tk,quantity.quantize(Decimal("0.0000000001")),usd.quantize(Decimal("0.01")))
+            fk,tk,quantity,usd)
