@@ -67,3 +67,30 @@ def store_wallet_read(wallet, batch, positions, *, connection=None):
              batch.get("prior_gap_ms"),None if batch.get("previous_capped") is None else int(batch["previous_capped"])))
         conn.commit()
     return {"observed_fills":len(records),"history_complete":False,"execution_authorized":False}
+
+
+def wallet_performance(wallet, start_ms, end_ms, coin=None):
+    """Bounded as-of archive query; never count fills first received after cutoff."""
+    from wallet_tracker.hyperliquid_performance import summarize_fills, MAX_ROWS
+    wallet=wallet_address(wallet)
+    # Validate before querying.
+    summarize_fills(wallet,[],start_ms,end_ms,coin)
+    params=[wallet,start_ms,end_ms,end_ms]
+    where="wallet=%s AND event_ms BETWEEN %s AND %s AND received_ms<=%s"
+    if coin is not None:
+        where+=" AND coin=%s"
+        params.append(coin)
+    with _owned_cursor(get_pool().get_connection(),dictionary=True) as cur:
+        cur.execute("SELECT tid,coin,event_ms,payload_hash,payload FROM hyperliquid_wallet_fills WHERE "+
+                    where+" ORDER BY event_ms,tid LIMIT %s",(*params,MAX_ROWS+1))
+        stored=cur.fetchall()
+    if len(stored)>MAX_ROWS:
+        return summarize_fills(wallet,[None]*(MAX_ROWS+1),start_ms,end_ms,coin)
+    rows=[]
+    for row in stored:
+        value=json.loads(row["payload"]) if isinstance(row["payload"],(str,bytes)) else row["payload"]
+        if (_encode(value)[1]!=row["payload_hash"] or str(row["tid"])!=value["tid"]
+                or row["coin"]!=value["coin"] or row["event_ms"]!=value["event_ms"]):
+            raise ValueError("Archived fill integrity failure")
+        rows.append(value)
+    return summarize_fills(wallet,rows,start_ms,end_ms,coin)
