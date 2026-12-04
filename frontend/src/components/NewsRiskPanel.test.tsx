@@ -9,11 +9,12 @@ describe("NewsRiskPanel", () => {
     const response = { evaluations: [{ id: 42, symbol: "BTCUSDT", market: "futures", timeframe: "1h",
       status: "watch_only", evaluated_at: "2026-12-03T12:00:00Z", candle_close_ms: null,
       evidence: { verification: "unverified", market_context: { return_1_candle_pct: -4, oi_change_1h_pct: null },
+        fusion: {ruleset:"news_evidence_fusion_v1", market_state:"price_and_volume_shock", price_direction:"down", observations:["material_price_move"]},
         whale_evidence: {asset:"BTC", status:"partial_observations", observed_records:1, groups:{to_labelled_exchange:{count:1,reported_value_usd:2000000}}},
         etf_evidence: {asset:"BTC", status:"provider_reported", net_flow_usd:-1000, trading_day:"2026-12-03", newer_unknown_day:true},
         liquidation_evidence: {status:"partial_observations", observed_records:2, long_records:1, short_records:1,
           long_size_at_bankruptcy_price_usdt:100, short_size_at_bankruptcy_price_usdt:200},
-        sources: [{ headline: "Quantum concern", source: "rss_news" }] }, model_output: null }], next_before_id: 42 };
+        sources: [{ headline: "Quantum concern", source: "rss_news" }] }, model_output: null, reaction:{status:"aligned", confirmation:{status:"not_eligible",reasons:["model_threshold_not_met"]}} }], next_before_id: 42 };
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify(response), {
       headers: { "content-type": "application/json" }
     })));
@@ -24,6 +25,10 @@ describe("NewsRiskPanel", () => {
     const row = await screen.findByText("BTCUSDT");
     fireEvent.click(row);
     expect(screen.getByText("Quantum concern — rss news")).toBeInTheDocument();
+    expect(screen.getByText("Deterministic evidence assessment")).toBeInTheDocument();
+    expect(screen.getByText("material price move")).toBeInTheDocument();
+    expect(screen.getByText("Reaction research eligibility")).toBeInTheDocument();
+    expect(screen.getByText("model threshold not met")).toBeInTheDocument();
     expect(screen.getByText("Bybit reported liquidation observations (1h)")).toBeInTheDocument();
     expect(screen.getByText("US spot ETF net flow (provider reported)")).toBeInTheDocument();
     expect(screen.getByText("Whale Alert transfer observations (1h)")).toBeInTheDocument();
