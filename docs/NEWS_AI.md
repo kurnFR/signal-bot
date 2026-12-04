@@ -733,3 +733,37 @@ new schema, or trade authorization. Quote volume, individual fills,
 full OI lineage, exchange-level reconciliation and prospective source
 ingestion provenance remain outstanding. The validation fingerprint now
 includes the receipt implementation and evaluation/reaction workers.
+
+
+### Free-first Hyperliquid wallet capture (migration 052)
+
+Public API reference: https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint
+and https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits.
+
+The initial adapter uses only the fixed public /info endpoint, without API
+keys, signing or exchange calls. Explicit single-wallet test capture:
+
+```bash
+HYPERLIQUID_WALLET_CAPTURE_ENABLED=1 python -m wallet_tracker.capture_hyperliquid --wallet <public-address>
+```
+
+The command requires the existing signal_bot_test database. Apply migration
+052 to the approved test environment before running it. It requests a
+rolling 24-hour fill window and a main perpetual DEX position snapshot.
+Native USDC-denominated perpetual fills are archived separately from
+GeckoTerminal/Birdeye spot swaps. Spot and builder DEX rows are excluded.
+Signed start position and quantity determine open/increase/reduce/close/flip.
+The first-seen fill identity is wallet plus trade ID; differing payloads
+for that identity fail the transaction. Provider decimal amounts are
+retained as strings. Position values and unrealized P&L are provider
+reported, not independent valuations.
+
+A 2,000-fill response cap is explicit; history completeness is always
+unknown. No claim of complete wallet profitability, equity, ROI, win
+rate or funding P&L. This tool is not a scheduled collector; do not
+loop it without IP-wide weighted pacing and cooldown. No automatic
+wallet discovery, WebSocket subscription, paid subscription, production
+write, Telegram delivery or paper entry. Next: isolated DB and live
+public endpoint acceptance, bounded incremental polling with coverage
+gaps and retention, funding/ledger reconciliation, authenticated UI and
+per-wallet alert controls. Keep paid providers optional.
