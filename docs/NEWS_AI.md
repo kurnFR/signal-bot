@@ -949,3 +949,44 @@ snapshot is account-wide, not filtered by the performance coin. Discovery
 remains an explicit CLI sample; no durable discovery catalog, WebSocket
 wallet watch, ledger display, provider reconciliation, alert or production
 acceptance is included in this increment.
+
+
+### Durable discovery and observed leaderboard (migration 056)
+
+After migrations through 056 on an approved isolated signal_bot_test
+database, explicitly capture and archive a public discovery sample:
+
+```bash
+HYPERLIQUID_WALLET_CAPTURE_ENABLED=1 python -m wallet_tracker.discover_hyperliquid --coin BTC --seconds 30 --min-notional 10000
+```
+
+Optional --loop captures the selected asset at five-minute intervals after
+each completed attempt. The test discovery runner shares the existing
+Hyperliquid test advisory lock with selected-wallet monitor and ledger
+capture; these cannot run simultaneously. It checks the pause control
+before sampling and before saving. Stop the discovery runner before
+starting the monitor. No automatic service start, enrollment, or production
+writes. The earlier transient discovery CLI remains available separately.
+
+Migration 056 archives each bounded trade sample and reproducible summary
+using a canonical SHA-256 receipt. Identical receipts are idempotent.
+GET /api/wallets/hyperliquid/leaderboard reads the most recent archived
+sample for BTC/ETH/SOL and the selected-wallet observed closed PnL for
+a common cutoff, asset and 1–30 day period with minimum observed fill
+filter. It uses the existing as-of archive checks and exact-decimal sorting.
+No summation of overlapping discovery samples, no claim of complete
+history or population-wide profitability. Excluded wallets have explicit
+reasons. Discovery interval is independent of the PnL period filter.
+A sample's original timestamps and cap/truncation markers are displayed.
+
+Modern Wallet Tracking → Hyperliquid wallet research → Wallet activity
+and observed P&L leaderboard. Load explicitly, inspect a wallet, or add
+a candidate to the existing selection draft after loading the selection
+as an authorized trader/admin on the isolated test environment. Saving
+the draft remains an explicit versioned action. The leaderboard never
+calls an external provider. Observed PnL compares at most the five
+selected wallets; unknown and insufficient samples are not zero-ranked.
+Fees remain separate, verified net PnL/ROI/trade win rate and execution
+eligibility remain unavailable. There is no Telegram integration in this
+increment. Discovery and wallet history retention, durable shared provider
+pacing, actual endpoint schema and production acceptance remain open.
