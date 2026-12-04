@@ -15,7 +15,7 @@ import config
 from wallet_tracker import analyzer, store
 from web.route_audit import audit
 from web.auth import require_role
-from db.hyperliquid_dashboard import dashboard, overview
+from db.hyperliquid_dashboard import dashboard, overview, leaderboard
 from db.hyperliquid_monitor_selection import save_selection, SelectionConflict
 from wallet_tracker.chains import CHAINS, is_supported_chain, normalize_wallet
 
@@ -376,3 +376,14 @@ def hyperliquid_dashboard(wallet: str = Query(..., pattern=r"^0x[a-fA-F0-9]{40}$
     except Exception as exc:
         logger.error("Hyperliquid archive read failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Hyperliquid dashboard unavailable")
+
+
+@router.get("/hyperliquid/leaderboard")
+def hyperliquid_leaderboard(coin: Literal["BTC","ETH","SOL"] = "BTC",
+                            days: int = Query(7,ge=1,le=30),
+                            min_fills: int = Query(10,ge=1,le=10000)):
+    try:
+        return leaderboard(coin,days,int(time.time()*1000),min_fills)
+    except Exception as exc:
+        logger.error("Hyperliquid leaderboard unavailable (%s)",type(exc).__name__)
+        raise HTTPException(status_code=503,detail="Hyperliquid leaderboard unavailable")
