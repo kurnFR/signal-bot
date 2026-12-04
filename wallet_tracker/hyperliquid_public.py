@@ -28,7 +28,10 @@ def decimal_value(value, positive=False):
     d=Decimal(value)
     if abs(d)>=Decimal("1e20") or (positive and d<=0):
         raise ValueError("Decimal out of bounds")
-    return format(d,"f") if d else "0"
+    if not d:
+        return "0"
+    result=format(d,"f")
+    return result.rstrip("0").rstrip(".") if "." in result else result
 
 def integer(value, maximum=2**64-1):
     if type(value) is not int or not 0<=value<=maximum:
@@ -65,11 +68,13 @@ def parse_fills(payload,start_ms,end_ms):
             ctx.prec=60
             b=Decimal(before)
             after=b+Decimal(size)*(1 if fill["side"]=="B" else -1)
+        if abs(after)>=Decimal("1e20"):
+            raise ValueError("Position out of bounds")
         action=("open" if not b else "close" if not after else
                 "flip" if (b>0)!=(after>0) else "increase" if abs(after)>abs(b) else "reduce")
         row={"tid":str(tid),"coin":coin,"event_ms":stamp,"tx_hash":fill["hash"].lower(),
              "side":fill["side"],"price":px,"size":size,"start_position":before,
-             "end_position":format(after,"f"),"action":action,
+             "end_position":decimal_value(format(after,"f")),"action":action,
              "closed_pnl_usdc":decimal_value(fill["closedPnl"]),"fee_usdc":decimal_value(fill["fee"])}
         if tid in rows and rows[tid]!=row:
             raise ValueError("Conflicting fill identity")
