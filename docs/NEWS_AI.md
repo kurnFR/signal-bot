@@ -475,3 +475,43 @@ cost-aware research backtests using a subsequent execution candle, with
 fees, slippage, and conservative same-bar exit handling. Do not report
 reaction alignment as trading win rate or realized P&L. All crypto watches
 and wait-for-reaction execution paths remain blocked.
+
+
+### Cost-aware confirmation research backtest
+
+Read-only CLI (run against an approved research/test database first):
+
+```bash
+python -m ai.backtest_news_confirmation \
+  --symbol BTCUSDT --market futures --timeframe 15m \
+  --as-of 2026-12-04T04:00:00Z --days 7 --limit 500
+```
+
+Only previously persisted aligned research candidates are considered, with
+their original evaluation, reaction, observation timestamp and frozen
+confidence threshold rechecked. Legacy watches are not retroactively
+promoted. Entry is at the first UTC-grid candle strictly after the recorded
+observation. Initial research assumptions: 5,000 quote units starting
+equity, 1% modeled stop risk, 2 ATR stop, 2R target, maximum 12 holding
+bars, existing backtest fee/slippage configuration. All are explicit CLI
+parameters, not optimized or validated live strategy settings. Size is
+capped at unlevered equity including entry fee; spot shorts are excluded.
+One pair/market/timeframe per run with no overlapping positions or reentry
+on the exit bar. Shared accounting handles adverse slippage, both fees,
+gap exits and stop-first dual touches. Futures use recorded settled funding
+events only; coverage is unknown and missing settlements may bias P&L.
+No intrabar liquidation/margin model or mark-to-market equity curve.
+
+A missing/invalid candle or incomplete trade halts further compounding.
+Never force an exit just because the requested cutoff has been reached.
+Output includes bounded sample/disposition counts, per-trade entry/exit,
+fees, observed funding, net P&L after recorded costs, closed-trade equity,
+win rate, profit factor and closed-trade drawdown. Undefined metrics are
+null, including profit factor with no losses. Truncation and incomplete
+trades are explicit; these are partial results, not a full portfolio
+backtest. Current historical OHLCV cannot establish whether candles were
+available at the original decision time. No synthetic confirmation,
+database writes, Telegram sends, paper positions or execution authorization.
+This CLI is not a production acceptance run: require actual frozen
+prospective candidates, source reconciliation, walk-forward/held-out
+testing and funding coverage review before assessing profitability.
