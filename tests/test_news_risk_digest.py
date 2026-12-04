@@ -81,3 +81,13 @@ def test_digest_keeps_exchange_net_flow_unknown_when_whale_observed():
     text = format_risk_digest([item])
     assert "Whale Alert records (1h): 2.000; exchange net flow unknown" in text
     assert "Execution: NOT AUTHORIZED" in text
+
+
+def test_digest_preserves_funding_precision_and_fusion_state():
+    item = row()
+    item["evidence"]["market_context"]["settled_funding_rate"] = 0.0001
+    item["evidence"]["fusion"] = {"market_state":"price_and_volume_shock"}
+    text = format_risk_digest([item])
+    assert "Settled funding (decimal): 0.00010000" in text
+    assert "Evidence assessment: price and volume shock" in text
+    assert "Execution: NOT AUTHORIZED" in text
