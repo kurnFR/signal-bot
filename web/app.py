@@ -332,6 +332,8 @@ def _role_allowed(method: str, path: str, role: str) -> bool:
         "/api/auth/accept-terms",
     }:
         return True
+    if path == "/api/news/confirmation-backtest":
+        return method.upper() == "POST" and role in ("admin", "trader")
     if path.startswith("/api/users"):
         return role == "admin"
     if _is_prefix(path, ADMIN_ONLY_PREFIXES):
@@ -363,6 +365,7 @@ def _role_allowed(method: str, path: str, role: str) -> bool:
 
 
 COMPUTE_RATE_LIMITED_PREFIXES = (
+    "/api/news/confirmation-backtest",
     "/api/backtest/",
     "/api/ml/",
     "/api/custom-strategy/generate-ai",
