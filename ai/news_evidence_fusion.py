@@ -30,7 +30,8 @@ def fuse_evidence(events, context):
     volume = _number(ctx.get("relative_volume_20_median"))
     oi = _number(ctx.get("oi_change_1h_pct"))
     funding = _number(ctx.get("settled_funding_rate"))
-    market_valid = price is not None and move is not None and move>=0 and price>-100
+    market_valid = (price is not None and move is not None and move>=0 and price>-100
+                    and (price==0)==(move==0))
     price_direction = _sign(price) if market_valid else "unknown"
     price_shock = move>=2 if market_valid else None
     volume_shock = volume>=3 if volume is not None and volume>=0 else None
@@ -107,7 +108,8 @@ def assess_reaction(fusion, model, reaction, minimum_confidence, evaluated_ms, o
     reasons=result["reasons"]
     if fusion.get("ruleset")!=RULESET:
         reasons.append("missing_versioned_fusion")
-    if fusion.get("market_state") not in ("price_and_volume_shock","price_shock","volume_watch","no_shock_observed"):
+    if (fusion.get("market_state") not in ("price_and_volume_shock","price_shock","volume_watch","no_shock_observed")
+            or type(fusion.get("price_shock")) is not bool or type(fusion.get("volume_shock")) is not bool):
         reasons.append("incomplete_initial_market_context")
     confidence=model.get("confidence")
     bias=model.get("bias")
@@ -123,6 +125,7 @@ def assess_reaction(fusion, model, reaction, minimum_confidence, evaluated_ms, o
     first,last=reaction.get("first_open_ms"),reaction.get("last_close_ms")
     if (not duration or any(type(x) is not int for x in (evaluated_ms,observed_ms,first,last))
             or not evaluated_ms<=first<evaluated_ms+duration
+            or (timeframe.endswith(("m","h","d")) and first%duration!=0)
             or last not in (first+3*duration-1,first+3*duration)
             or observed_ms<evaluated_ms+4*duration+min(120000,duration//4)
             or observed_ms>evaluated_ms+4*duration+min(120000,duration//4)+120000):
