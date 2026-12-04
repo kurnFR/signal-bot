@@ -31,6 +31,7 @@ from ai.news_evidence import group_news_evidence, evidence_summary, source_prove
 from ai.news_futures_evidence import summarize_open_interest
 from ai.news_risk_snapshot import build_risk_evaluation
 from ai.news_primary_match import publication_matches
+from ai.news_evidence_fusion import fuse_evidence
 from ai.news_liquidation_evidence import summarize_liquidations
 from db.news_liquidations import recent_liquidation_observations
 from db.news_etf_flows import latest_etf_flows
@@ -254,6 +255,7 @@ def build_user_prompt(symbol, market, timeframe, market_ctx, events):
         )
     else:
         lines.append("Current market context: unavailable")
+    lines.append("Deterministic evidence context (not confidence, claim verification or trade authorization): " + json.dumps(fuse_evidence(events, market_ctx), allow_nan=False))
     groups = group_news_evidence(events)
     lines.append(f"\n{len(groups)} distinct report group(s); duplicate counts and domains do not establish independent verification:")
     for group in groups:
