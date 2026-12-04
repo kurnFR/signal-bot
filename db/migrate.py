@@ -111,6 +111,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration("046_news_primary_publications", "migrate_news_primary_publications.sql", "Archive primary-source publication versions"),
     Migration("047_news_liquidation_observations", "migrate_news_liquidation_observations.sql", "Archive Bybit liquidation stream observations"),
     Migration("048_news_etf_flow_observations", "migrate_news_etf_flow_observations.sql", "Archive US spot ETF net flow observations"),
+    Migration("049_news_whale_observations", "migrate_news_whale_observations.sql", "Archive provider-labelled whale transfer observations"),
 )
 
 
