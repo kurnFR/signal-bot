@@ -24,6 +24,8 @@ from db.news_ai_control import (
 from web.auth import log_audit, require_admin, require_role
 from ai.backtest_news_confirmation import run_backtest
 from ai.news_confirmation_backtest import ResearchSettings
+from db.news_confirmation_research import save_research_report, list_research_reports, get_research_report
+from web.route_audit import audit
 from config import BACKTEST_FEE_PCT, BACKTEST_SLIPPAGE_PCT
 
 router = APIRouter(prefix="/api/news", tags=["news-ai-overlay"])
@@ -92,6 +94,7 @@ def news_risk_performance(
 
 class ConfirmationBacktestRequest(BaseModel):
     model_config = {"extra": "forbid", "strict": True}
+    save_result: bool = False
     symbol: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9]+$")
     market: Literal["spot", "futures"]
     timeframe: Literal["1m", "5m", "15m", "1h", "4h", "1d"]
@@ -113,7 +116,7 @@ _research_slot = BoundedSemaphore(1)
 
 
 @router.post("/confirmation-backtest")
-def confirmation_backtest(req: ConfirmationBacktestRequest,
+def confirmation_backtest(req: ConfirmationBacktestRequest, request: Request,
                           user: dict = Depends(require_role("admin", "trader"))):
     try:
         cutoff = datetime.fromisoformat(req.as_of.replace("Z", "+00:00"))
@@ -130,12 +133,39 @@ def confirmation_backtest(req: ConfirmationBacktestRequest,
         raise HTTPException(status_code=429, detail="A confirmation backtest is already running",
                             headers={"Retry-After": "10"})
     try:
-        return run_backtest(req.symbol, req.market, req.timeframe, cutoff, req.days, req.limit, settings)
+        result = run_backtest(req.symbol, req.market, req.timeframe, cutoff, req.days, req.limit, settings)
+        if req.save_result:
+            saved = save_research_report(result, user["id"])
+            audit(request, "NEWS_CONFIRMATION_RESEARCH_SAVED", {"run_id": saved["id"], "report_sha256": saved["report_sha256"], "symbol": result["symbol"], "promotion_eligible": False})
+            return {**result, "saved_run": saved}
+        return result
     except Exception as exc:
         logger.error("confirmation_backtest failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Confirmation backtest unavailable; check research data and database health")
     finally:
         _research_slot.release()
+
+
+@router.get("/confirmation-history")
+def confirmation_history(symbol: str | None = Query(None, min_length=1, max_length=20, pattern=r"^[A-Za-z0-9]+$"),
+                         before_id: int | None = Query(None, gt=0),
+                         limit: int = Query(20, ge=1, le=50)):
+    try:
+        return list_research_reports(symbol, before_id, limit)
+    except Exception as exc:
+        logger.error("confirmation history failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Research history unavailable")
+
+
+@router.get("/confirmation-history/{run_id}")
+def confirmation_history_detail(run_id: int = Path(..., gt=0)):
+    try:
+        return get_research_report(run_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Research run not found")
+    except Exception as exc:
+        logger.error("confirmation report failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Research report unavailable or integrity check failed")
 
 
 class SourceReviewRequest(BaseModel):
