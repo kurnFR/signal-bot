@@ -5,14 +5,18 @@ untrack a wallet) require the trader or admin role -- see TRADER_OR_ADMIN_PREFIX
 in web/app.py.
 """
 import logging
+import time
 from typing import Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Depends
 from pydantic import BaseModel, Field, model_validator
 
 import config
 from wallet_tracker import analyzer, store
 from web.route_audit import audit
+from web.auth import require_role
+from db.hyperliquid_dashboard import dashboard, overview
+from db.hyperliquid_monitor_selection import save_selection, SelectionConflict
 from wallet_tracker.chains import CHAINS, is_supported_chain, normalize_wallet
 
 router = APIRouter(prefix="/api/wallets", tags=["wallet-tracking"])
@@ -328,3 +332,47 @@ def trigger_wallet_poll(request: Request = None):
     except Exception as e:
         logger.exception("wallets_poll failed")
         raise HTTPException(status_code=500, detail="Failed to run wallet poll cycle")
+
+
+class HyperliquidSelectionRequest(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
+    wallets: list[str] = Field(max_length=5)
+    revision: int = Field(ge=0, lt=2**53-1)
+
+
+@router.get("/hyperliquid/selection")
+def hyperliquid_selection():
+    try:
+        return overview()
+    except Exception as exc:
+        logger.error("Hyperliquid selection unavailable (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Hyperliquid archive unavailable")
+
+
+@router.put("/hyperliquid/selection")
+def hyperliquid_save_selection(req: HyperliquidSelectionRequest, request: Request,
+                               user: dict = Depends(require_role("admin", "trader"))):
+    try:
+        result=save_selection(req.wallets,req.revision)
+        audit(request,"HYPERLIQUID_WALLET_SELECTION_UPDATED",{"wallets":result["wallets"],"revision":result["revision"]})
+        return result
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="Selection changes require isolated signal_bot_test")
+    except SelectionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid wallet selection")
+    except Exception as exc:
+        logger.error("Hyperliquid selection update failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Hyperliquid selection unavailable")
+
+
+@router.get("/hyperliquid/dashboard")
+def hyperliquid_dashboard(wallet: str = Query(..., pattern=r"^0x[a-fA-F0-9]{40}$"),
+                          days: int = Query(7, ge=1, le=30),
+                          coin: str | None = Query(None, pattern=r"^[A-Za-z0-9]{1,30}$")):
+    try:
+        return dashboard(wallet,days,coin,int(time.time()*1000))
+    except Exception as exc:
+        logger.error("Hyperliquid archive read failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Hyperliquid dashboard unavailable")
