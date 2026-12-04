@@ -2,12 +2,12 @@
 from html import escape
 import math
 
-def _number(value, suffix=""):
+def _number(value, suffix="", precision=3):
     try:
         if value is None or isinstance(value, bool):
             return "Unknown"
         number = float(value)
-        return f"{number:.3f}{suffix}" if math.isfinite(number) else "Unknown"
+        return f"{number:.{precision}f}{suffix}" if math.isfinite(number) else "Unknown"
     except (TypeError, ValueError, OverflowError):
         return "Unknown"
 
@@ -29,6 +29,9 @@ def format_risk_digest(rows):
         seen.add(row["symbol"])
         ctx = row["evidence"].get("market_context") or {}
         model = row.get("model_output") or {}
+        fusion = row["evidence"].get("fusion")
+        if not isinstance(fusion, dict):
+            fusion = {}
         whale = ctx.get("whale_evidence")
         if not isinstance(whale, dict):
             whale = {}
@@ -49,8 +52,9 @@ def format_risk_digest(rows):
                 "Price return: " + _number(ctx.get("return_1_candle_pct"), "%"),
                 "Relative volume: " + _number(ctx.get("relative_volume_20_median"), "x"),
                 "OI change (~1h): " + _number(ctx.get("oi_change_1h_pct"), "%"),
-                "Settled funding (decimal): " + _number(ctx.get("settled_funding_rate")),
+                "Settled funding (decimal): " + _number(ctx.get("settled_funding_rate"), precision=8),
             ])) + "</pre>",
+            "Evidence assessment: " + escape(str(fusion.get("market_state") or "Unknown")[:80].replace("_"," ")),
             "Headline: " + escape(str(headline or "Unknown")[:200]),
             ("US spot ETF reported flow: " + _number(etf.get("net_flow_usd"), " USD") + " (" + escape(str(etf.get("trading_day") or "Unknown")[:10]) + ")" + ("; newer day unknown" if etf.get("newer_unknown_day") is True else "")
              if etf.get("status") == "provider_reported" else "US spot ETF reported flow: Unknown"),
