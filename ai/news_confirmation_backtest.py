@@ -228,7 +228,7 @@ def run_research(rows, symbol, market, timeframe, cutoff_ms, fetch_candles, sett
         "execution_authorized":False,"claim_verified":False,
         "point_in_time_candle_availability_proven":False,
         "funding_coverage":"unknown" if market=="futures" else "not_applicable",
-        "truncated":len(rows)>limit,"halted_on_incomplete_trade":halted,
+        "evaluation_limit":limit,"truncated":len(rows)>limit,"halted_on_incomplete_trade":halted,
         "sample_complete":not halted and len(rows)<=limit,
         "evaluations":len(seen),"evaluation_ids":sorted(seen),"research_candidates":len(candidates),
         "candidate_ids":[c["evaluation_id"] for c in sorted(candidates,key=lambda c:(c["entry_ms"],c["observed_ms"],c["evaluation_id"]))],
