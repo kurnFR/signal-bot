@@ -8,6 +8,8 @@ import re
 import json
 import time
 import requests
+from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
 
 URL="https://api.hyperliquid.xyz/info"
 MAX_FILLS=2000
@@ -111,8 +113,30 @@ def parse_positions(payload,received_ms):
     return {"source_ms":stamp,"received_ms":received_ms,"positions":positions,
             "account_equity":None,"scope":"main_perp_dex_only","execution_authorized":False}
 
+class HyperliquidRateLimited(ValueError):
+    def __init__(self, retry_after):
+        super().__init__("Hyperliquid HTTP 429")
+        self.retry_after=retry_after
+
+def retry_delay(value, now=None):
+    """Respect provider cooldown; malformed values use a conservative minimum."""
+    if isinstance(value,str) and len(value)<=128:
+        try:
+            seconds=int(value)
+        except ValueError:
+            try:
+                stamp=parsedate_to_datetime(value)
+                if stamp.tzinfo is None:
+                    stamp=stamp.replace(tzinfo=timezone.utc)
+                seconds=(stamp-(now or datetime.now(timezone.utc))).total_seconds()
+            except (ValueError,TypeError,OverflowError):
+                seconds=60
+        return max(60,seconds)
+    return 60
+
 class HyperliquidPublic:
-    def __init__(self,session=None):
+    def __init__(self,session=None,limiter=None):
+        self.limiter=limiter
         self.own=session is None
         self.session=requests.Session() if self.own else session
         if self.own:
@@ -123,8 +147,13 @@ class HyperliquidPublic:
             self.session.close()
 
     def _read(self,body):
+        if self.limiter is not None:
+            # Reserve worst-case response weight before the request, even on error.
+            self.limiter.reserve(120 if body["type"]=="userFillsByTime" else 2)
         started=time.monotonic()
         with self.session.post(URL,json=body,timeout=(5,10),allow_redirects=False,stream=True) as response:
+            if response.status_code==429:
+                raise HyperliquidRateLimited(retry_delay(response.headers.get("Retry-After")))
             if response.status_code!=200:
                 raise ValueError("Hyperliquid HTTP "+str(response.status_code))
             data=bytearray()
