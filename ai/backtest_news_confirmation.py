@@ -46,7 +46,8 @@ def run_backtest(symbol, market, timeframe, cutoff, days, limit, settings):
             or market not in ("spot","futures") or timeframe not in TIMEFRAMES):
         raise ValueError("Invalid research scope or cutoff")
     settings.validate()
-    ms=int(cutoff.timestamp()*1000)
+    delta=cutoff.astimezone(timezone.utc)-datetime(1970,1,1,tzinfo=timezone.utc)
+    ms=(delta.days*86400+delta.seconds)*1000+delta.microseconds//1000
     cutoff=datetime.fromtimestamp(ms/1000,timezone.utc)
     symbol=symbol.upper()
     rows=load_watches(symbol,market,timeframe,cutoff,days,limit)
