@@ -29,6 +29,9 @@ def format_risk_digest(rows):
         seen.add(row["symbol"])
         ctx = row["evidence"].get("market_context") or {}
         model = row.get("model_output") or {}
+        etf = ctx.get("etf_evidence")
+        if not isinstance(etf, dict):
+            etf = {} 
         liquidation = ctx.get("liquidation_evidence")
         if not isinstance(liquidation, dict):
             liquidation = {}
@@ -46,6 +49,8 @@ def format_risk_digest(rows):
                 "Settled funding (decimal): " + _number(ctx.get("settled_funding_rate")),
             ])) + "</pre>",
             "Headline: " + escape(str(headline or "Unknown")[:200]),
+            ("US spot ETF reported flow: " + _number(etf.get("net_flow_usd"), " USD") + " (" + escape(str(etf.get("trading_day") or "Unknown")[:10]) + ")" + ("; newer day unknown" if etf.get("newer_unknown_day") is True else "")
+             if etf.get("status") == "provider_reported" else "US spot ETF reported flow: Unknown"),
             "Actual liquidation: Unknown (global total)",
             ("Bybit reported records (1h): " + _number(liquidation.get("observed_records")) + "; coverage unknown"
              if liquidation.get("status") == "partial_observations" else "Bybit observed liquidation records: Unknown"),
