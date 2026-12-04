@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from ai.news_evidence import group_news_evidence, evidence_summary, source_provenance
 from ai.news_risk import risk_categories, utc_timestamp
 from ai.news_evidence_fusion import fuse_evidence
+from ai.news_claim_verification import verify_publication_attribution
 
 def build_risk_evaluation(symbol, market, timeframe, events, context, parsed, min_confidence):
     now = datetime.now(timezone.utc)
@@ -37,7 +38,8 @@ def build_risk_evaluation(symbol, market, timeframe, events, context, parsed, mi
                             "risk_candidates": risk_categories(event.get("headline")),
                             "group_evidence": evidence_summary(group),
                             "provenance": source_provenance(event),
-                            "primary_matches": event.get("primary_matches", [])})
+                            "primary_matches": event.get("primary_matches", []),
+                            "publication_verification": verify_publication_attribution(event, now)})
     return {"evaluation_key": key, "symbol": symbol, "market": market, "timeframe": timeframe,
             "candle_close_ms": candle_close, "evaluated_at": now.replace(tzinfo=None),
             "evidence": {"event_ids": ids, "sources": sources, "market_context": context,
