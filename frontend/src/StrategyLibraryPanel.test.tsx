@@ -493,3 +493,27 @@ describe("read-only strategy library", () => {
     expect(await screen.findByRole("heading", { name: "Trend EMA Crossover" })).toBeInTheDocument();
   });
 });
+
+
+describe("event-driven strategy catalog",()=>{
+  it("navigates to News AI and existing paper controls without generic execution or mutations",async()=>{
+    const metadata={category:"Event-driven",description:"Event-specific research",researchView:"News AI",genericBacktest:false,genericPromotion:false,promotionEligible:false};
+    const fetch=vi.fn(async(path:string)=>Response.json(path==="/api/backtest/strategies"?{strategies:[],event_strategies:[
+      {...metadata,id:"news_ai_overlay",displayName:"News AI Overlay",paperConfigSupported:true,paperControlView:"Paper Trading"},
+      {...metadata,id:"news_ai_confirmation_research_v1",displayName:"News AI Confirmation Research",paperConfigSupported:false,paperControlView:null}
+    ]}:payloads[path]));
+    vi.stubGlobal("fetch",fetch);
+    const research=vi.fn(),paper=vi.fn(),generic=vi.fn();
+    render(<StrategyLibraryPanel onOpenNewsResearch={research} onOpenPaperControls={paper} onSelectForBacktest={generic} onSelectForPaper={generic}/>);
+    const catalog=await screen.findByRole("region",{name:"Event-driven strategies"});
+    const confirmation=within(catalog).getByRole("heading",{name:"News AI Confirmation Research"}).closest("article")!;
+    expect(within(confirmation).getByText(/paper activation blocked/)).toBeInTheDocument();
+    expect(within(confirmation).queryByRole("button",{name:/paper controls|Deploy to Paper|Backtest Studio/})).not.toBeInTheDocument();
+    fireEvent.click(within(confirmation).getByRole("button",{name:"Open News AI research"}));
+    expect(research).toHaveBeenCalledOnce();
+    fireEvent.click(within(catalog).getByRole("button",{name:"Review existing paper controls"}));
+    expect(paper).toHaveBeenCalledOnce();
+    expect(generic).not.toHaveBeenCalled();
+    expect(fetch.mock.calls).toHaveLength(3);
+  });
+});
