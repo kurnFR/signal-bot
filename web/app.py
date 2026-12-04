@@ -269,6 +269,7 @@ AUTHENTICATED_READ_PATHS = (
     "/api/news/risk-evaluations",
     "/api/news/risk-performance",
     "/api/news/confirmation-history",
+    "/api/news/confirmation-validation/{plan_id}",
     "/api/news/confirmation-promotion-review",
     "/api/news/confirmation-history/{run_id}",
     "/api/research/retailbot2/positions",
@@ -335,6 +336,8 @@ def _role_allowed(method: str, path: str, role: str) -> bool:
         "/api/auth/accept-terms",
     }:
         return True
+    if path == "/api/news/confirmation-validation" or _matches_route_template(path, ("/api/news/confirmation-validation/{plan_id}/finalize",)):
+        return method.upper() == "POST" and role in ("admin", "trader")
     if path == "/api/news/confirmation-backtest":
         return method.upper() == "POST" and role in ("admin", "trader")
     if path.startswith("/api/users"):
@@ -368,6 +371,7 @@ def _role_allowed(method: str, path: str, role: str) -> bool:
 
 
 COMPUTE_RATE_LIMITED_PREFIXES = (
+    "/api/news/confirmation-validation",
     "/api/news/confirmation-backtest",
     "/api/backtest/",
     "/api/ml/",
