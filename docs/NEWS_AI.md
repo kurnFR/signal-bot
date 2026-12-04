@@ -515,3 +515,36 @@ database writes, Telegram sends, paper positions or execution authorization.
 This CLI is not a production acceptance run: require actual frozen
 prospective candidates, source reconciliation, walk-forward/held-out
 testing and funding coverage review before assessing profitability.
+
+
+### Modern UI confirmation research
+
+Open **News AI → News confirmation research backtest** in Modern UI.
+Admin/trader users can run an explicit simulation through
+`POST /api/news/confirmation-backtest`; viewers cannot launch computation.
+The CLI and API share the validated backtest service. The web request is
+limited to 30 days, 100 evaluations and 100 holding bars per candidate.
+Existing authenticated compute rate limiting and a nonblocking per-process
+single-run semaphore protect the web process. The semaphore is not a
+distributed job queue; multiple web processes have independent slots.
+Invalid requests return 422, busy requests 429, and unavailable research
+data/backend failures 503. Compute rate-limit bookkeeping may write its
+existing control table; the research service itself reads market/evaluation
+data and never writes strategy, signal, trade or Telegram records.
+
+The form accepts an explicit offset-aware cutoff (blank selects approximately
+now), scope, equity, risk, ATR stop, target R, holding bars and optional fee
+and slippage decimal rates; blank cost rates use server backtest defaults.
+The result separates simulated trade P&L from realized paper P&L, includes
+dispositions and applied settings, and shows missing/partial results without
+inventing values. A browser-session comparison baseline pins the cutoff
+for a second parameter run and displays both results/settings. It is not a
+persisted run catalog or a multi-strategy portfolio comparison; equal scope
+and cutoff do not guarantee that historical source data have not changed.
+No auto-run, paper promotion, external provider call or execution authorization.
+
+CI coverage includes role enforcement, invalid inputs, busy/rate-limit
+responses, error redaction, shared cutoff arithmetic, UI result validation,
+comparison and a real-backend empty-data browser smoke test. Actual
+candidate-bearing data, load testing on CMS and held-out strategy performance
+are still required for acceptance.
