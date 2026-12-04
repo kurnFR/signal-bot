@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 from backtest.simulate import simulate
+from ai.news_strategy_identity import is_reserved_news_name
 
 CUSTOM_FILE = str(Path(__file__).resolve().parents[1] / "custom_strategies.json")
 
@@ -22,7 +23,7 @@ def read_definitions(path):
 def paper_strategy_registry(registry, path=None):
     # A dashboard-triggered tick may already have web-registered custom runners.
     # Replace those with the same database snapshot an independent worker sees.
-    current = {name: fn for name, fn in registry.items() if getattr(fn, "__module__", None) != __name__}
+    current = {name: fn for name, fn in registry.items() if getattr(fn, "__module__", None) != __name__ and not is_reserved_news_name(name)}
     try:
         from db.custom_strategy_store import list_definitions
         definitions = read_definitions(path) if path is not None else list_definitions()
@@ -34,7 +35,7 @@ def paper_strategy_registry(registry, path=None):
             continue
         try:
             name = definition["name"]
-            if name in current or f"inverse_{name}" in current:
+            if is_reserved_news_name(name) or name in current or f"inverse_{name}" in current:
                 continue
             current[name], current[f"inverse_{name}"] = _create_strategy_runner(definition)
         except (KeyError, TypeError, ValueError):
