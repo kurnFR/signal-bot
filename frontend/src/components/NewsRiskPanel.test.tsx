@@ -9,6 +9,7 @@ describe("NewsRiskPanel", () => {
     const response = { evaluations: [{ id: 42, symbol: "BTCUSDT", market: "futures", timeframe: "1h",
       status: "watch_only", evaluated_at: "2026-12-03T12:00:00Z", candle_close_ms: null,
       evidence: { verification: "unverified", market_context: { return_1_candle_pct: -4, oi_change_1h_pct: null },
+        whale_evidence: {asset:"BTC", status:"partial_observations", observed_records:1, groups:{to_labelled_exchange:{count:1,reported_value_usd:2000000}}},
         etf_evidence: {asset:"BTC", status:"provider_reported", net_flow_usd:-1000, trading_day:"2026-12-03", newer_unknown_day:true},
         liquidation_evidence: {status:"partial_observations", observed_records:2, long_records:1, short_records:1,
           long_size_at_bankruptcy_price_usdt:100, short_size_at_bankruptcy_price_usdt:200},
@@ -25,6 +26,9 @@ describe("NewsRiskPanel", () => {
     expect(screen.getByText("Quantum concern — rss news")).toBeInTheDocument();
     expect(screen.getByText("Bybit reported liquidation observations (1h)")).toBeInTheDocument();
     expect(screen.getByText("US spot ETF net flow (provider reported)")).toBeInTheDocument();
+    expect(screen.getByText("Whale Alert transfer observations (1h)")).toBeInTheDocument();
+    expect(screen.getByText(/Exchange net flow: Unknown/)).toBeInTheDocument();
+    expect(screen.getByText(/to labelled exchange:/)).toBeInTheDocument();
     expect(screen.getByText("Newer trading day flow is unknown.")).toBeInTheDocument();
     expect(screen.getByText(/Coverage unknown/)).toBeInTheDocument();
     expect(screen.getByText(/Global actual liquidations: Unknown/)).toBeInTheDocument();
