@@ -292,3 +292,23 @@ test("outbox enqueue gate banner and Deploy dialog Dynamic helper text", async (
   await deploy.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(deploy).toBeHidden();
 });
+
+
+test("run News AI confirmation research against the real backend without creating a trade", async ({ page }) => {
+  await signIn(page, "news-ai");
+  const panel = page.getByRole("region", { name: "News confirmation research backtest" });
+  await panel.getByLabel("Research symbol").fill("E2EEMPTYNEWSUSDT");
+  await panel.getByLabel("Research market").selectOption("spot");
+  await panel.getByLabel(/As-of cutoff/).fill("2026-01-01T00:00:00.001Z");
+  const response = page.waitForResponse(r => r.url().endsWith("/api/news/confirmation-backtest") && r.request().method() === "POST");
+  await panel.getByRole("button", { name: "Run confirmation backtest" }).click();
+  const result = await response;
+  expect(result.ok()).toBe(true);
+  const data = await result.json();
+  expect(data.scope).toBe("single_stream_confirmation_research");
+  expect(data.execution_authorized).toBe(false);
+  expect(data.closed_trades).toBe(0);
+  expect(data.net_pnl_after_recorded_costs).toBeNull();
+  await expect(panel.getByText(/No closed simulated trades/)).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Simulated trade details" })).toHaveCount(0);
+});
