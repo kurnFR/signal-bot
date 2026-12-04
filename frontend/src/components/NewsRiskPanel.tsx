@@ -80,6 +80,7 @@ export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
       const sources = Array.isArray(row.evidence.sources) ? row.evidence.sources.filter(record) : [];
       const l = record(row.evidence.liquidation_evidence) ? row.evidence.liquidation_evidence : null;
       const etf = record(row.evidence.etf_evidence) ? row.evidence.etf_evidence : null;
+      const whale = record(row.evidence.whale_evidence) ? row.evidence.whale_evidence : null;
       return <details key={row.id} className="panel">
         <summary><strong>{row.symbol}</strong> · {row.market} · {row.timeframe} · {label(row.status)} · {stamp(row.evaluated_at)}</summary>
         <p>Verification: {label(row.evidence.verification)} · Closed candle: {stamp(row.candle_close_ms)}</p>
@@ -97,6 +98,15 @@ export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
           <p>Net flow: {metric(etf.net_flow_usd, " USD")} · Retrieved: {typeof etf.retrieved_ms === "number" ? stamp(etf.retrieved_ms) : "Unknown"}</p>
           {etf.newer_unknown_day === true && <p>Newer trading day flow is unknown.</p>}
           <small>SoSoValue reported data; not independently verified, not AUM change or proof of spot selling.</small>
+        </section>}
+        {whale && <section>
+          <h3>Whale Alert transfer observations (1h)</h3>
+          <p>{label(whale.asset)} · {label(whale.status)} · Coverage unknown · Observed alerts: {metric(whale.observed_records)}</p>
+          {record(whale.groups) && <ul>{Object.entries(whale.groups).filter(([,group]) => record(group)).map(([direction,group]) => {
+            const g = group as Record<string, unknown>;
+            return <li key={direction}>{label(direction)}: {metric(g.count)} alerts · Reported value: {metric(g.reported_value_usd, " USD")}</li>;
+          })}</ul>}
+          <p>Exchange net flow: Unknown. Provider labels are not independently verified. Transfers do not establish purchases or sales.</p>
         </section>}
         <p>Global actual liquidations: Unknown. Estimated heatmaps are not executed liquidation evidence.</p>
         {l && <section>
