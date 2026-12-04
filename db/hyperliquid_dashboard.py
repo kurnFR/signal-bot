@@ -40,3 +40,32 @@ def overview():
         isolated=cur.fetchone()["db_name"]=="signal_bot_test"
     return {**selection,"selection_writable":isolated,"scope":"main_perp_dex_only",
             "monitor_running":None,"history_complete":False}
+
+
+def leaderboard(coin,days,end_ms,min_fills):
+    from decimal import Decimal
+    from db.hyperliquid_discovery import latest_sample
+    from wallet_tracker.hyperliquid_discovery import COINS
+    if coin not in COINS or type(days) is not int or not 1<=days<=30 or type(min_fills) is not int or not 1<=min_fills<=10000:
+        raise ValueError("Invalid leaderboard scope")
+    selection=read_selection()
+    wallets=selection["wallets"]
+    sample=latest_sample(coin,end_ms)
+    rows=[]
+    excluded=[]
+    for wallet in wallets:
+        perf=wallet_performance(wallet,end_ms-days*86400000,end_ms,coin)
+        pnl=perf.get("reported_closed_pnl_usdc")
+        n=perf.get("observed_fills")
+        if perf["status"]!="observed_partial_history" or type(n) is not int or n<min_fills or pnl is None:
+            excluded.append({"wallet":wallet,"reason":"below_minimum_fills" if type(n) is int and n<min_fills else perf["status"]})
+            continue
+        rows.append({"wallet":wallet,"observed_fills":n,"reported_closed_pnl_usdc":pnl,
+                     "reported_fees_usdc":perf["reported_fees_usdc"],"history_complete":False,
+                     "ranking_eligible":False})
+    rows.sort(key=lambda x:(-Decimal(x["reported_closed_pnl_usdc"]),x["wallet"]))
+    return {"coin":coin,"days":days,"min_fills":min_fills,"as_of_ms":end_ms,
+            "activity_sample":sample,"observed_pnl_rows":rows,"excluded_wallets":excluded,
+            "selection_revision":selection["revision"],"selected_wallets":wallets,
+            "ranking_basis":"reported_closed_pnl_selected_wallets_only",
+            "history_complete":False,"ranking_eligible":False,"execution_authorized":False}
