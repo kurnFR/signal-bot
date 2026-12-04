@@ -7,6 +7,7 @@ from datetime import timezone
 
 from config import TIMEFRAMES
 from ai.news_reaction import duration_ms, observe_reaction
+from ai.news_market_provenance import capture_read
 from ai.news_evidence_fusion import assess_reaction
 from db.news_reactions import due_evaluations, reaction_candles, store_reaction
 from db.service_control import pause_gate
@@ -23,6 +24,7 @@ def _object(value):
     return value if isinstance(value, dict) else {}
 
 def poll_once(now_ms=None):
+    explicit_clock = now_ms is not None
     now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
     finalized = 0
     errors = 0
@@ -43,16 +45,19 @@ def poll_once(now_ms=None):
                 bias = model.get("bias")
                 candles = reaction_candles(row["symbol"], row["market"], timeframe,
                                            evaluated_ms, evaluated_ms + 4 * duration, now_ms)
-                result = observe_reaction(candles, evaluated_ms, now_ms, timeframe,
+                read_ms = now_ms if explicit_clock else int(time.time()*1000)
+                result = observe_reaction(candles, evaluated_ms, read_ms, timeframe,
                                           context.get("atr"), bias)
                 if result["status"] != "pending":
                     # This may be retrospective after worker downtime. Never label it as a live entry.
-                    result.update({"evaluation_ms": evaluated_ms, "observed_ms": now_ms,
+                    result.update({"evaluation_ms": evaluated_ms, "observed_ms": read_ms,
                                    "window_ms": 4 * duration, "baseline_atr": context.get("atr") if result["status"] != "insufficient_data" else None,
                                    "observation_only": True, "execution_authorized": False})
+                    selected = sorted((c for c in candles if evaluated_ms <= int(c["open_time"]) < evaluated_ms + 4*duration), key=lambda c: int(c["open_time"]))[:3]
+                    result["market_read_receipt"] = capture_read(selected, row["symbol"], row["market"], timeframe, read_ms, kind="reaction")
                     result["confirmation"] = assess_reaction(evidence.get("fusion"), model, result,
-                        evidence.get("min_confidence"), evaluated_ms, now_ms, timeframe)
-                    store_reaction(row["id"], now_ms, result)
+                        evidence.get("min_confidence"), evaluated_ms, read_ms, timeframe)
+                    store_reaction(row["id"], read_ms, result)
                     finalized += 1
             except Exception:
                 errors += 1
