@@ -9,6 +9,8 @@ ai/news_strategy_engine.py and ai/news_execution.py, run as separate
 long-running processes. See docs/NEWS_AI.md.
 """
 import logging
+from datetime import datetime, timezone
+from threading import BoundedSemaphore
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
@@ -19,7 +21,10 @@ from db.news_source_reviews import store_source_review, list_source_reviews
 from db.news_ai_control import (
     dismiss_news_signal, get_settings_detail, reset_settings, set_settings,
 )
-from web.auth import log_audit, require_admin
+from web.auth import log_audit, require_admin, require_role
+from ai.backtest_news_confirmation import run_backtest
+from ai.news_confirmation_backtest import ResearchSettings
+from config import BACKTEST_FEE_PCT, BACKTEST_SLIPPAGE_PCT
 
 router = APIRouter(prefix="/api/news", tags=["news-ai-overlay"])
 logger = logging.getLogger("web.news_routes")
@@ -83,6 +88,54 @@ def news_risk_performance(
     except Exception as e:
         logger.error("news_risk_performance failed (%s)", type(e).__name__)
         raise HTTPException(status_code=500, detail="Failed to load News AI risk performance")
+
+
+class ConfirmationBacktestRequest(BaseModel):
+    model_config = {"extra": "forbid", "strict": True}
+    symbol: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9]+$")
+    market: Literal["spot", "futures"]
+    timeframe: Literal["1m", "5m", "15m", "1h", "4h", "1d"]
+    as_of: str = Field(min_length=20, max_length=40)
+    days: int = Field(default=7, ge=1, le=30)
+    limit: int = Field(default=100, ge=1, le=100)
+    initial_equity: float = Field(default=5000.0, ge=1, le=1e9, allow_inf_nan=False)
+    risk_pct: float = Field(default=1.0, ge=0.01, le=5, allow_inf_nan=False)
+    stop_atr: float = Field(default=2.0, ge=0.25, le=10, allow_inf_nan=False)
+    target_r: float = Field(default=2.0, ge=0.25, le=10, allow_inf_nan=False)
+    max_hold_bars: int = Field(default=12, ge=1, le=100)
+    fee_rate: float | None = Field(default=None, ge=0, le=0.1, allow_inf_nan=False)
+    slippage_rate: float | None = Field(default=None, ge=0, le=0.1, allow_inf_nan=False)
+
+
+# Limit simultaneous expensive research requests per web process; the existing
+# API compute rate limiter also applies. No job or trade is persisted.
+_research_slot = BoundedSemaphore(1)
+
+
+@router.post("/confirmation-backtest")
+def confirmation_backtest(req: ConfirmationBacktestRequest,
+                          user: dict = Depends(require_role("admin", "trader"))):
+    try:
+        cutoff = datetime.fromisoformat(req.as_of.replace("Z", "+00:00"))
+        if cutoff.tzinfo is None or cutoff > datetime.now(timezone.utc):
+            raise ValueError("Require an offset-aware, nonfuture cutoff")
+        settings = ResearchSettings(req.initial_equity, req.risk_pct, req.stop_atr,
+            req.target_r, req.max_hold_bars,
+            BACKTEST_FEE_PCT if req.fee_rate is None else req.fee_rate,
+            BACKTEST_SLIPPAGE_PCT if req.slippage_rate is None else req.slippage_rate)
+        settings.validate()
+    except (ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="Invalid research settings or cutoff")
+    if not _research_slot.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="A confirmation backtest is already running",
+                            headers={"Retry-After": "10"})
+    try:
+        return run_backtest(req.symbol, req.market, req.timeframe, cutoff, req.days, req.limit, settings)
+    except Exception as exc:
+        logger.error("confirmation_backtest failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Confirmation backtest unavailable; check research data and database health")
+    finally:
+        _research_slot.release()
 
 
 class SourceReviewRequest(BaseModel):
