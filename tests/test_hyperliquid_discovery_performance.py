@@ -81,3 +81,43 @@ def test_no_data_duplicate_future_and_overbound():
     with pytest.raises(ValueError):
         summarize_fills(W,[row],NOW-1000,NOW-1)
     assert summarize_fills(W,[None]*(MAX_ROWS+1),NOW-1000,NOW)["status"]=="sample_limit_exceeded"
+
+
+def test_mariadb_performance_as_of_excludes_late_received_fills():
+    from contextlib import closing
+    import uuid
+    from db.db import get_pool
+    from db.hyperliquid_wallet_reads import store_wallet_read,wallet_performance
+    wallet="0x"+uuid.uuid4().hex+"12345678"
+    try:
+        conn=get_pool().get_connection()
+    except Exception:
+        pytest.skip("MariaDB unavailable")
+    isolated=False
+    try:
+        with closing(conn.cursor()) as cur:
+            cur.execute("SELECT DATABASE()")
+            isolated=cur.fetchone()[0]=="signal_bot_test"
+        if not isolated:
+            pytest.skip("Requires isolated signal_bot_test")
+        for tid,received in [(1,NOW),(2,NOW+1)]:
+            batch={**parse_fills([fill(tid=tid)],NOW-1000,NOW),
+                   "start_ms":NOW-1000,"end_ms":NOW,"received_ms":received}
+            store_wallet_read(wallet,batch,{"received_ms":received,"positions":[]},connection=conn)
+        report=wallet_performance(wallet,NOW-1000,NOW)
+        assert report["observed_fills"]==1
+        assert report["reported_closed_pnl_usdc"]=="10.5"
+        assert wallet_performance(wallet,NOW-1000,NOW+1)["observed_fills"]==2
+        assert wallet_performance(wallet,NOW-1000,NOW,"ETH")["observed_fills"]==0
+        with closing(conn.cursor()) as cur:
+            cur.execute("UPDATE hyperliquid_wallet_fills SET payload=JSON_SET(payload,'$.price','1') WHERE wallet=%s AND tid=1",(wallet,))
+            conn.commit()
+        with pytest.raises(ValueError,match="integrity"):
+            wallet_performance(wallet,NOW-1000,NOW)
+    finally:
+        if isolated:
+            with closing(conn.cursor()) as cur:
+                cur.execute("DELETE FROM hyperliquid_wallet_reads WHERE wallet=%s",(wallet,))
+                cur.execute("DELETE FROM hyperliquid_wallet_fills WHERE wallet=%s",(wallet,))
+                conn.commit()
+        conn.close()
