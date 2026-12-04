@@ -117,6 +117,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration("052_hyperliquid_wallet_reads", "migrate_hyperliquid_wallet_reads.sql", "Archive keyless Hyperliquid native perpetual wallet observations"),
     Migration("053_hyperliquid_wallet_coverage", "migrate_hyperliquid_wallet_coverage.sql", "Persist observed Hyperliquid polling gap and cap metadata"),
     Migration("054_hyperliquid_wallet_ledger", "migrate_hyperliquid_wallet_ledger.sql", "Archive bounded Hyperliquid wallet ledger response receipts"),
+    Migration("055_hyperliquid_monitor_selection", "migrate_hyperliquid_monitor_selection.sql", "Persist explicit versioned Hyperliquid wallet monitor selection"),
 )
 
 
