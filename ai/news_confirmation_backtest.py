@@ -15,7 +15,7 @@ from ai.news_evidence_fusion import assess_reaction, RULESET
 from backtest.accounting import (apply_entry_slippage, calculate_position_size,
     resolve_stop_target_exit, calculate_trade_accounting, calculate_funding_cost)
 
-STRATEGY_NAME = "news_ai_confirmation_research_v1"
+from ai.news_strategy_identity import RESEARCH_NAME as STRATEGY_NAME
 TIMEFRAMES = ("1m","5m","15m","1h","4h","1d")
 
 @dataclass(frozen=True)
