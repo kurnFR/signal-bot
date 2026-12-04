@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS news_whale_observations (
     direction VARCHAR(32) NOT NULL,
     from_kind VARCHAR(20) NOT NULL,
     to_kind VARCHAR(20) NOT NULL,
-    reported_quantity DECIMAL(30,10) NOT NULL,
+    reported_quantity DECIMAL(38,18) NOT NULL,
     reported_value_usd DECIMAL(30,2) NOT NULL,
     UNIQUE KEY uq_news_whale_tx (blockchain,tx_hash,asset),
     KEY idx_news_whale_asof (asset,event_ms,received_ms)
