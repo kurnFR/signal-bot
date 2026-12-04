@@ -29,9 +29,11 @@ def test_funding_context_uses_bounded_settled_history(monkeypatch):
         assert (symbol, start, end) == ("BTCUSDT", as_of - 43_200_000, as_of)
         return [(as_of - 1000, 100.0, 0.0001)]
     monkeypatch.setattr(engine, "fetch_settled_funding_events", fetch)
+    monkeypatch.setattr(engine.time, "time", lambda: 100001.0)
     assert engine._funding_context("BTCUSDT", as_of) == {
         "settled_funding_rate": 0.0001, "settled_funding_event_ms": as_of - 1000,
-        "funding_age_seconds": 1.0,
+        "funding_age_seconds": 1.0, "settled_funding_mark_price": 100.0,
+        "funding_read_completed_ms": 100001000, "funding_ingestion_time_known": False,
     }
 
 def test_funding_context_missing_or_failed_is_unknown(monkeypatch):
