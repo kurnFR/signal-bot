@@ -70,7 +70,10 @@ def candidate(row, cutoff_ms):
             return "unsupported_timeframe",None
         if row["market"]=="spot" and model["bias"]=="short":
             return "spot_short_unsupported",None
-        atr=float(as_object(evidence.get("market_context")).get("atr"))
+        raw_atr=as_object(evidence.get("market_context")).get("atr")
+        if type(raw_atr) not in (int,float):
+            return "invalid_atr",None
+        atr=float(raw_atr)
         if not math.isfinite(atr) or atr<=0:
             return "invalid_atr",None
         interval=duration_ms(row["timeframe"])
@@ -133,7 +136,8 @@ def simulate_candidate(c, equity, settings, duration, cutoff_ms, candles, market
             else:
                 continue
             if market=="futures":
-                events=[(mp,rate) for stamp,mp,rate in funding_events if start<stamp<=exit_ms]
+                funding_end=exit_ms-1 if resolved and raw_exit==opening else exit_ms
+                events=[(mp,rate) for stamp,mp,rate in funding_events if start<stamp<=funding_end]
                 cost=calculate_funding_cost(quantity,events) if events else 0.0
                 cost=cost if direction=="LONG" else -cost
                 funding_status="recorded_events_only_coverage_unknown"
@@ -180,6 +184,7 @@ def run_research(rows, symbol, market, timeframe, cutoff_ms, fetch_candles, sett
         counts[state]+=1
         if c:
             candidates.append(c)
+    evaluation_counts=counts.copy()
     duration=duration_ms(timeframe)
     equity=peak=settings.initial_equity
     drawdown=0.0
@@ -223,7 +228,10 @@ def run_research(rows, symbol, market, timeframe, cutoff_ms, fetch_candles, sett
         "funding_coverage":"unknown" if market=="futures" else "not_applicable",
         "truncated":len(rows)>limit,"halted_on_incomplete_trade":halted,
         "sample_complete":not halted and len(rows)<=limit,
-        "evaluations":len(seen),"dispositions":dict(counts),"closed_trades":len(trades),
+        "evaluations":len(seen),"research_candidates":len(candidates),
+        "evaluation_dispositions":{k:v for k,v in evaluation_counts.items()},
+        "trade_dispositions":{k:v for k,v in counts.items() if k not in evaluation_counts},
+        "dispositions":dict(counts),"closed_trades":len(trades),
         "wins":wins,"losses":losses,"breakeven":len(trades)-wins-losses,
         "win_rate_pct":100*wins/len(trades) if trades else None,
         "profit_factor":profit/loss if loss else None,
