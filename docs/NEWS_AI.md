@@ -811,3 +811,58 @@ Wallet discovery, adaptive interval subdivision, wallet funding/ledger
 reconciliation, rank metrics, UI tracking controls, and alert delivery
 remain separate work. No paid key, real order, Telegram or automatic
 production activation.
+
+
+### Hyperliquid public wallet discovery and observed performance
+
+Explicit bounded discovery uses the native public WebSocket trade feed,
+not an account credential or a paid indexer:
+
+```bash
+HYPERLIQUID_WALLET_CAPTURE_ENABLED=1 python -m wallet_tracker.research_hyperliquid discover \
+  --coin BTC --seconds 30 --min-notional 10000 --limit 20
+```
+
+Supported sample coins are BTC, ETH and SOL. Each invocation opens one
+public subscription, checks its acknowledgement, records at most 2,000
+trades for 5–45 seconds and reports up to 50 participant addresses.
+Deduplication uses (event time, coin, trade ID) as specified in the public
+trade schema. Both buyer and seller are counted once per trade, including
+same-address transactions; notional is not capital, profit, or a position
+direction. Candidates are sorted by observed activity only. Discovery
+prints a transient sample and does not persist the discovery results or
+auto-enroll wallets. There is no continuous discovery daemon in this
+phase. Select public candidate addresses explicitly for the existing
+isolated monitor. Do not identify real people or infer common ownership
+from the addresses.
+
+After approved test capture, review observed fill performance:
+
+```bash
+python -m wallet_tracker.research_hyperliquid performance \
+  --wallet <public-address> --coin BTC --days 7
+```
+
+Requires signal_bot_test; omit coin for all observed main-perp assets.
+The bounded archive query excludes fills received after the as-of cutoff,
+checks row/payload identity and checksum, and returns a sample-limit status
+rather than summing a silently truncated sample above 10,000 fills.
+Decimal arithmetic preserves reported closedPnl, reported fees and
+observed notional by wallet and coin. Closing/reducing fills are not
+complete round-trip trades. Provider documentation describes frontend
+closed PnL and separately exposes API fee, but the accounting semantics
+have not been independently reconciled on live fills; subtracting fees
+unconditionally could double count them. Keep these reported totals
+separate. Fee-adjusted net PnL, funding, ROI, trade win rate, profit
+factor and drawdown stay unknown. No profitability ranking eligibility,
+execution or Telegram authorization. No migration or production changes
+in this phase.
+
+Official references:
+https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions
+https://hyperliquid.gitbook.io/hyperliquid-docs/trading/entry-price-and-pnl
+
+Next validate public WebSocket schema/connectivity on CMS staging,
+reconcile API closedPnl/fee with position lifecycle and actual funding
+and ledger records, then add durable discovery history, tracked-wallet
+controls and an explicitly coverage-aware performance dashboard.
