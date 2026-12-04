@@ -1,6 +1,7 @@
 """Atomic first-seen fills and bounded observed position snapshots."""
 import hashlib
 import json
+from contextlib import contextmanager, closing
 from db.db import get_pool,_owned_cursor
 from wallet_tracker.hyperliquid_public import wallet_address
 
@@ -8,7 +9,30 @@ def _encode(value):
     raw=json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False)
     return raw,hashlib.sha256(raw.encode()).hexdigest()
 
-def store_wallet_read(wallet, batch, positions):
+@contextmanager
+def _write_cursor(connection):
+    if connection is None:
+        conn=get_pool().get_connection()
+        with _owned_cursor(conn,dictionary=True) as cur:
+            yield conn,cur
+    else:
+        with closing(connection.cursor(dictionary=True)) as cur:
+            try:
+                yield connection,cur
+            except Exception:
+                connection.rollback()
+                raise
+
+def latest_wallet_read(wallet, connection):
+    with closing(connection.cursor(dictionary=True)) as cur:
+        cur.execute("""SELECT fills_start_ms,fills_end_ms,response_cap_reached
+            FROM hyperliquid_wallet_reads WHERE wallet=%s ORDER BY received_ms DESC,id DESC LIMIT 1""",
+            (wallet_address(wallet),))
+        row=cur.fetchone()
+    connection.commit()
+    return row
+
+def store_wallet_read(wallet, batch, positions, *, connection=None):
     wallet=wallet_address(wallet)
     fills=batch["fills"]
     if len(fills)>2000 or batch["history_complete"] is not False:
@@ -23,8 +47,7 @@ def store_wallet_read(wallet, batch, positions):
         expected[tid]=digest
         records.append((wallet,tid,fill["coin"],fill["event_ms"],batch["received_ms"],digest,raw))
     snapshot,_=_encode(positions)
-    conn=get_pool().get_connection()
-    with _owned_cursor(conn,dictionary=True) as cur:
+    with _write_cursor(connection) as (conn,cur):
         if records:
             cur.executemany("""INSERT INTO hyperliquid_wallet_fills
                 (wallet,tid,coin,event_ms,received_ms,payload_hash,payload)
@@ -37,9 +60,10 @@ def store_wallet_read(wallet, batch, positions):
                 if {int(row["tid"]):row["payload_hash"] for row in cur.fetchall()}!={tid:expected[tid] for tid in ids}:
                     raise ValueError("Conflicting stored fill identity")
         cur.execute("""INSERT INTO hyperliquid_wallet_reads
-            (wallet,received_ms,fills_start_ms,fills_end_ms,returned_count,excluded_count,response_cap_reached,position_snapshot)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (wallet,received_ms,fills_start_ms,fills_end_ms,returned_count,excluded_count,response_cap_reached,position_snapshot,prior_gap_ms,previous_capped)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (wallet,max(batch["received_ms"],positions["received_ms"]),batch["start_ms"],batch["end_ms"],
-             batch["returned"],batch["excluded"],int(batch["response_cap_reached"]),snapshot))
+             batch["returned"],batch["excluded"],int(batch["response_cap_reached"]),snapshot,
+             batch.get("prior_gap_ms"),None if batch.get("previous_capped") is None else int(batch["previous_capped"])))
         conn.commit()
     return {"observed_fills":len(records),"history_complete":False,"execution_authorized":False}
