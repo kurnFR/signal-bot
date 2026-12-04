@@ -4,7 +4,7 @@ import { getJson, postJson } from "../lib/api";
 type Source = { id: number; headline: string };
 type Review = { id: number; event_id: number; reviewer_name: string; reviewed_at: string;
   outcome: string; reference_url: string; claim_text: string; evidence_excerpt: string; rationale: string };
-type Page = { reviews: Review[]; next_before_id: number | null };
+type Page = { reviews: Review[]; next_before_id: number | null; claim_assessment?: Record<string,unknown> };
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 function parse(v: unknown): Page {
   if (!record(v) || v.review_kind !== "operator_attestation" || v.execution_authorized !== false ||
@@ -48,7 +48,10 @@ export function NewsSourceReviewPanel({evaluationId, sources}: {evaluationId: nu
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {loading && <p role="status">Loading source reviews…</p>}
-    {page && <>{page.reviews.length === 0 && <p>No reviews recorded.</p>}
+    {page && <>{record(page.claim_assessment)&&<section>
+      <h4>Claim-specific review assessment</h4><p>{String(page.claim_assessment.status).replaceAll("_"," ")}. Operator attestations, not independent claim verification.</p>
+      {Array.isArray(page.claim_assessment.claims)&&<ul>{page.claim_assessment.claims.filter(record).map((claim,i)=><li key={i}>Event {String(claim.event_id)}: {String(claim.claim_text)} — {String(claim.status).replaceAll("_"," ")}</li>)}</ul>}
+    </section>}{page.reviews.length === 0 && <p>No reviews recorded.</p>}
       {page.reviews.map(r => <article key={r.id}><strong>{r.outcome} · event {r.event_id}</strong>
         <p>{r.reviewer_name} · {r.reviewed_at} UTC</p><p>Claim: {r.claim_text}</p>
         <p>Reference (reported URL): {r.reference_url}</p><p>Excerpt: {r.evidence_excerpt}</p>
