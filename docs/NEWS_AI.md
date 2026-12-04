@@ -548,3 +548,40 @@ responses, error redaction, shared cutoff arithmetic, UI result validation,
 comparison and a real-backend empty-data browser smoke test. Actual
 candidate-bearing data, load testing on CMS and held-out strategy performance
 are still required for acceptance.
+
+
+### Permanent confirmation research history (migration 050)
+
+A deliberately separate archive, `news_confirmation_research_runs`, stores
+server-generated research reports with strategy identity
+`news_ai_confirmation_research_v1`. Do not import these IDs into
+`backtest_runs`, the executable strategy registry or Master Strategy
+promotion gates. The existing promotion contract expects a different
+simulation/data-segment provenance and must not treat these diagnostic
+results as validated holdout evidence. Reports explicitly carry
+`promotion_eligible=false` and `execution_authorized=false`.
+
+The run form has an unchecked-by-default "Save result to research history"
+control. The existing admin/trader POST request accepts only parameters and
+the boolean save_result; clients cannot submit a fabricated report.
+The server runs the research service, saves its canonical JSON with SHA-256
+content key, and audits the saved run ID/hash using the existing best-effort
+route audit helper. Exact reports deduplicate, preserving the first saver
+and timestamp. Hashes detect content mismatch, not tampering by a privileged
+database writer able to replace both payload and hash. Report size is
+bounded to 512 KiB. Save failures return an error rather than claiming
+persistence. Compute-only runs remain unsaved. Audit logging follows the
+existing best-effort policy and is not atomic with the report insert.
+
+Authenticated GET /api/news/confirmation-history and
+GET /api/news/confirmation-history/{run_id} provide paginated summaries
+and integrity-checked full reports. Viewers may read, not run/save.
+Modern UI supports explicit history loading and archived comparison
+baselines. Each report includes applied settings, cutoff, evaluation
+limit, sampled evaluation IDs and candidate IDs, trade details and
+dispositions. These are result archives, not full market-data snapshots;
+historical candle revisions can change a rerun. No automatic promotion,
+paper positions or Telegram delivery. No new DB user is needed. Before
+deployment verify migration/grants, archive retention and a backup/restore
+round trip. Cross-strategy comparison and Master Strategy eligibility
+require a separate compatible evidence contract and held-out validation.
