@@ -66,3 +66,25 @@ def test_overlapping_and_incomplete_runs_fail():
     result=assess_promotion_readiness(d,v,{"min_test_trades":30,"min_profit_factor":1.2})
     assert set(result["failed_checks"])=={"matching_settings","nonoverlapping_ordered_windows",
         "disjoint_evaluation_ids","complete_samples","minimum_validation_trades","validation_profit_factor","positive_validation_net_pnl"}
+
+
+def test_readiness_endpoint_is_authenticated_and_never_mutates():
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+    from web.app import app
+    from web.routes import news_routes as routes
+    actor={"id":8,"username":"viewer","role":"viewer","must_change_password":0,"is_active":1}
+    endpoint="/api/news/confirmation-promotion-review?development_run_id=1&validation_run_id=2"
+    client=TestClient(app,raise_server_exceptions=False)
+    assert client.get(endpoint).status_code==401
+    d=archive(1,"2026-10-01T00:00:00Z","2026-10-31T00:00:00Z",[1])
+    v=archive(2,"2026-11-01T00:00:00Z","2026-11-30T00:00:00Z",[2])
+    with patch("web.app.authenticate_request",return_value=actor), \
+         patch.object(routes,"get_research_report",side_effect=[d,v]) as load, \
+         patch.object(routes,"get_strategy_auto_promotion_policy",return_value={"min_test_trades":30,"min_profit_factor":1.2}):
+        res=client.get(endpoint)
+        assert res.status_code==200,res.text
+        assert res.json()["promotion_eligible"] is False
+        assert res.json()["execution_authorized"] is False
+        assert client.get(endpoint.replace("validation_run_id=2","validation_run_id=1")).status_code==422
+        assert load.call_count==2
