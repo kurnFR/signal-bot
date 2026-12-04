@@ -43,5 +43,6 @@ def build_risk_evaluation(symbol, market, timeframe, events, context, parsed, mi
                          "min_confidence": min_confidence, "actual_liquidations": None,
                          "liquidation_evidence": context.get("liquidation_evidence") if context else None,
                          "etf_evidence": context.get("etf_evidence") if context else None,
+                         "whale_evidence": context.get("whale_evidence") if context else None,
                          "verification": "unverified" if crypto else "not_assessed"},
             "model_output": parsed, "status": status}
