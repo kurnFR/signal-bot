@@ -1,5 +1,7 @@
 """Pure risk screening helpers; headline matches are candidates, not verified facts."""
 import re
+import math
+from statistics import median
 from datetime import datetime, timezone, timedelta
 
 SYSTEMIC_PATTERNS = {
@@ -39,6 +41,35 @@ def fresh_closed_candle(open_time_ms, timeframe, now_ms, grace_ms=120000):
     try:
         duration = int(match[1]) * {"m": 60000, "h": 3600000, "d": 86400000, "w": 604800000}[match[2]]
         age = int(now_ms) - (int(open_time_ms) + duration)
-        return 0 <= age < duration + grace_ms
+        return 0 <= age < duration + min(grace_ms, duration // 4)
     except (ValueError, TypeError, OverflowError):
         return False
+
+
+def observed_market_risk(closes, volumes, atr):
+    """Closed-candle measurements only; never infer liquidation or causality."""
+    try:
+        prices = [float(v) for v in closes[-5:]]
+        atr = float(atr)
+        if len(prices) != 5 or not all(math.isfinite(v) and v > 0 for v in prices + [atr]):
+            return None
+    except (TypeError, ValueError, OverflowError):
+        return None
+    change = prices[-1] - prices[-2]
+    rvol = None
+    try:
+        sample = [float(v) for v in volumes[-21:]]
+        if len(sample) == 21 and all(math.isfinite(v) and v >= 0 for v in sample):
+            baseline = median(sample[:-1])
+            if baseline > 0:
+                rvol = sample[-1] / baseline
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return {
+        "return_1_candle_pct": 100 * change / prices[-2],
+        "return_4_candles_pct": 100 * (prices[-1] / prices[0] - 1),
+        "absolute_move_atr": abs(change) / atr,
+        "relative_volume_20_median": rvol,
+        "price_shock_candidate": abs(change) >= 2 * atr,
+        "volume_shock_candidate": None if rvol is None else rvol >= 3,
+    }

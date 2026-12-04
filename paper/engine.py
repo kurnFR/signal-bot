@@ -214,7 +214,9 @@ def _load_verified_ml_model(ml_model_id: str, models_dir: str = "ml_models"):
 # sync_and_evaluate_paper_trading() -- it just never auto-opens a position
 # from price action alone. See docs/NEWS_AI.md §2.
 
-OVERLAY_STRATEGIES = {"news_ai_overlay"}
+from ai.news_strategy_identity import OVERLAY_NAME, is_confirmation_research
+
+OVERLAY_STRATEGIES = {OVERLAY_NAME}
 
 # COMPOSITE / COMPOSITE_INV are research-only vote rules, not executable
 # paper strategies. The retired RetailBot2 worker forced them disabled in
@@ -407,6 +409,8 @@ def set_paper_config(
     strategy_params: Any = _UNSET,
     *, create_only: bool = False,
 ) -> Dict[str, Any]:
+    if is_confirmation_research(strategy_name):
+        raise ValueError("News confirmation research is not an executable paper strategy")
     if allocated_capital <= 0:
         raise ValueError("allocated_capital must be positive")
     if risk_per_trade_pct <= 0:
@@ -626,6 +630,8 @@ def update_paper_deployment(config_id: int, *, model_changes: Optional[dict] = N
                 if config is None:
                     conn.rollback()
                     return False
+                if normalized_settings.get("is_active") and is_confirmation_research(config["strategy_name"]):
+                    raise ValueError("News confirmation research cannot be activated")
                 changes = {
                     column: {"old": config[column], "new": normalized_settings[column]}
                     for column in model_columns
@@ -783,6 +789,8 @@ def batch_update_paper_configs(strategy_name: Optional[str], action: str, *, sym
         "report_all_on": ("report_enabled", True),
         "report_all_off": ("report_enabled", False),
     }
+    if action == "activate_all" and is_confirmation_research(strategy_name):
+        raise ValueError("News confirmation research cannot be activated")
     if action not in assignments:
         raise ValueError(f"Unknown batch action: {action}")
     if not strategy_name and not symbol:
@@ -2017,6 +2025,10 @@ def _sync_and_evaluate_paper_trading_impl() -> Dict[str, Any]:
         symbol, market, timeframe, strategy_name = cfg["symbol"], cfg["market"], cfg["timeframe"], cfg["strategy_name"]
         cfg_id = int(cfg["id"]) if cfg.get("id") is not None else None
         key = cfg_id if cfg_id is not None else (symbol, market, timeframe, strategy_name)
+
+        if is_confirmation_research(strategy_name):
+            logger.warning("Skipping non-executable confirmation research config %s", cfg_id)
+            continue
 
         # COMPOSITE is research-only: never evaluate it for paper entries,
         # even if a row somehow exists (see COMPOSITE_PAPER_FORBIDDEN).

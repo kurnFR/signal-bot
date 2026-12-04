@@ -165,7 +165,7 @@ export async function fetchNewsSnapshot(signal?: AbortSignal): Promise<NewsSnaps
 }
 
 export type NewsAISettingKey =
-  | "min_confidence" | "max_trades_per_day"
+  | "risk_telegram_enabled" | "min_confidence" | "max_trades_per_day"
   | "stop_atr_mult" | "tp_r_scalp" | "tp_r_intraday" | "tp_r_swing"
   | "poll_interval_seconds" | "execution_poll_interval_seconds";
 

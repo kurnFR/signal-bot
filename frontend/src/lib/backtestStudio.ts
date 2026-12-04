@@ -54,7 +54,20 @@ export interface BacktestRunDetails extends BacktestRunSummary {
   params: Record<string, unknown> | null;
 }
 export interface BacktestHistoryResponse { runs: BacktestRunSummary[] }
+export interface EventStrategy {
+  id: string;
+  displayName: string;
+  category: string;
+  description: string;
+  researchView: "News AI";
+  paperControlView: "Paper Trading" | null;
+  genericBacktest: false;
+  genericPromotion: false;
+  paperConfigSupported: boolean;
+  promotionEligible: false;
+}
 export interface BacktestStrategiesResponse {
+  event_strategies?: EventStrategy[];
   strategies: BacktestStrategy[];
   retailbot2_strategy_names?: string[];
 }

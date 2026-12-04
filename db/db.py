@@ -314,6 +314,22 @@ def fetch_settled_funding_events(
     return events
 
 
+def fetch_news_open_interest(symbol, start_ms, end_ms):
+    """Bounded, read-only OI history in base/contract units, never quote value."""
+    conn = get_pool().get_connection()
+    with _owned_cursor(conn, dictionary=True) as cur:
+        cur.execute(
+            """
+            SELECT event_time, open_interest
+            FROM open_interest
+            WHERE symbol = %s AND event_time > %s AND event_time <= %s
+            ORDER BY event_time ASC
+            """,
+            (symbol.strip().upper(), int(start_ms), int(end_ms)),
+        )
+        return cur.fetchall()
+
+
 def upsert_open_interest(rows):
     """rows: (symbol, event_time, open_interest, open_interest_value)"""
     if not rows:
@@ -868,6 +884,88 @@ def mark_news_events_processed(event_ids):
         conn.commit()
 
 
+def get_news_risk_digest_candidates(start_ms, end_ms, limit=100):
+    """Bounded recent evaluations for an optional risk digest, without mutations."""
+    import json
+    from datetime import datetime, timezone
+    start = datetime.fromtimestamp(start_ms / 1000, timezone.utc).replace(tzinfo=None)
+    end = datetime.fromtimestamp(end_ms / 1000, timezone.utc).replace(tzinfo=None)
+    with _owned_cursor(get_pool().get_connection(), dictionary=True) as cur:
+        cur.execute("""
+            SELECT id, symbol, market, timeframe, evidence, model_output
+            FROM news_risk_evaluations
+            WHERE evaluated_at >= %s AND evaluated_at <= %s
+            ORDER BY evaluated_at DESC, id DESC LIMIT %s
+        """, (start, end, min(100, max(1, int(limit)))))
+        rows = cur.fetchall()
+    for row in rows:
+        for field in ("evidence", "model_output"):
+            if isinstance(row[field], (str, bytes)):
+                row[field] = json.loads(row[field])
+    return rows
+
+
+def get_recent_news_risk_evaluations(limit=50, symbol=None, status=None, before_id=None):
+    """Bounded read-only evaluation history with stable ID pagination."""
+    import json
+    from datetime import timezone
+    limit = int(limit)
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    clauses, params = [], []
+    if symbol:
+        clauses.append("e.symbol = %s")
+        params.append(symbol.strip().upper())
+    if status:
+        clauses.append("e.status = %s")
+        params.append(status)
+    if before_id is not None:
+        clauses.append("e.id < %s")
+        params.append(int(before_id))
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    sql = ("SELECT e.id, e.symbol, e.market, e.timeframe, e.candle_close_ms, e.evaluated_at, "
+           "e.evidence, e.model_output, e.status, r.result AS reaction "
+           "FROM news_risk_evaluations e LEFT JOIN news_risk_reactions r ON r.evaluation_id = e.id"
+           + where + " ORDER BY e.id DESC LIMIT %s")
+    conn = get_pool().get_connection()
+    with _owned_cursor(conn, dictionary=True) as cur:
+        cur.execute(sql, (*params, limit + 1))
+        rows = cur.fetchall()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    for row in rows:
+        for field in ("evidence", "model_output", "reaction"):
+            if isinstance(row[field], (str, bytes)):
+                row[field] = json.loads(row[field])
+        stamp = row["evaluated_at"]
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        row["evaluated_at"] = stamp.astimezone(timezone.utc).isoformat()
+    return {"evaluations": rows, "next_before_id": rows[-1]["id"] if has_more else None}
+
+
+def insert_news_risk_evaluation(snapshot):
+    """Store first observed evidence idempotently; never authorize a trade."""
+    import json
+    sql = """
+        INSERT INTO news_risk_evaluations (
+            evaluation_key, symbol, market, timeframe, candle_close_ms,
+            evaluated_at, evidence, model_output, status
+        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        ON DUPLICATE KEY UPDATE evaluation_key = VALUES(evaluation_key)
+    """
+    conn = get_pool().get_connection()
+    with _owned_cursor(conn) as cur:
+        cur.execute(sql, (
+            snapshot["evaluation_key"], snapshot["symbol"], snapshot["market"],
+            snapshot["timeframe"], snapshot["candle_close_ms"], snapshot["evaluated_at"],
+            json.dumps(snapshot["evidence"], allow_nan=False),
+            json.dumps(snapshot["model_output"], allow_nan=False) if snapshot["model_output"] is not None else None,
+            snapshot["status"],
+        ))
+        conn.commit()
+
+
 def insert_news_ai_signal(signal):
     """
     signal: dict with keys news_event_id, symbol, market, timeframe, bias,
@@ -1036,6 +1134,38 @@ def get_technical_paper_config(symbol, market, timeframe, exclude_strategy="news
         return row
     finally:
         conn.close()
+
+
+def get_active_news_paper_config(symbol, market, timeframe, connection=None):
+    """Only explicit active, unarchived non-ML overlay deployments are eligible."""
+    from contextlib import closing
+    own = connection is None
+    conn = connection if connection is not None else get_pool().get_connection()
+    try:
+        with closing(conn.cursor(dictionary=True)) as cur:
+            cur.execute("""
+                SELECT id, symbol, market, timeframe, strategy_name, is_active,
+                       allocated_capital, risk_per_trade_pct, telegram_enabled, strategy_params
+                FROM paper_configs
+                WHERE symbol=%s AND market=%s AND timeframe=%s
+                  AND strategy_name='news_ai_overlay' AND is_active=1 AND archived_at IS NULL
+                  AND ml_model_id IS NULL AND ml_generator_model_id IS NULL
+                ORDER BY id LIMIT 2
+            """ + (" FOR UPDATE" if not own else ""), (symbol, market, timeframe))
+            rows = cur.fetchall()
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        raw = row.get("strategy_params")
+        if isinstance(raw, (str, bytes)):
+            import json
+            row["strategy_params"] = json.loads(raw)
+        if row.get("strategy_params") is not None and not isinstance(row["strategy_params"], dict):
+            return None
+        return row
+    finally:
+        if own:
+            conn.close()
 
 
 def ensure_overlay_paper_config(symbol, market, timeframe, strategy_name, allocated_capital, risk_per_trade_pct):

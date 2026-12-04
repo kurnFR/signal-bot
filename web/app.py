@@ -201,7 +201,7 @@ PASSWORD_CHANGE_ALLOWED_PATHS = {
 # Resetting the circuit breaker re-enables entries after an emergency stop, so it
 # is admin-only; tripping the stop stays available to traders (it only reduces risk).
 ADMIN_ONLY_PREFIXES = (
-    "/api/settings", "/api/auth/audit-logs", "/api/news/settings", "/api/master-data/dataset",
+    "/api/settings", "/api/auth/audit-logs", "/api/news/settings", "/api/news/risk-reviews", "/api/master-data/dataset",
     "/api/paper/circuit-breakers/reset",
 )
 ADMIN_OR_TRADER_PREFIXES = (
@@ -266,6 +266,13 @@ AUTHENTICATED_READ_PATHS = (
     "/api/news/stats",
     "/api/news/signals",
     "/api/news/events",
+    "/api/news/risk-evaluations",
+    "/api/news/risk-reconciliation/{evaluation_id}",
+    "/api/news/risk-performance",
+    "/api/news/confirmation-history",
+    "/api/news/confirmation-validation/{plan_id}",
+    "/api/news/confirmation-promotion-review",
+    "/api/news/confirmation-history/{run_id}",
     "/api/research/retailbot2/positions",
     "/api/research/retailbot2/trades",
     "/api/research/retailbot2/stats",
@@ -279,6 +286,9 @@ AUTHENTICATED_READ_PATHS = (
     "/api/research/screener/status",
     "/api/research/screener/control",
     "/api/wallets/meta",
+    "/api/wallets/hyperliquid/selection",
+    "/api/wallets/hyperliquid/dashboard",
+    "/api/wallets/hyperliquid/leaderboard",
     "/api/wallets/settings",
     "/api/wallets/status",
     "/api/wallets/positions",
@@ -330,6 +340,10 @@ def _role_allowed(method: str, path: str, role: str) -> bool:
         "/api/auth/accept-terms",
     }:
         return True
+    if path == "/api/news/confirmation-validation" or _matches_route_template(path, ("/api/news/confirmation-validation/{plan_id}/finalize",)):
+        return method.upper() == "POST" and role in ("admin", "trader")
+    if path == "/api/news/confirmation-backtest":
+        return method.upper() == "POST" and role in ("admin", "trader")
     if path.startswith("/api/users"):
         return role == "admin"
     if _is_prefix(path, ADMIN_ONLY_PREFIXES):
@@ -361,6 +375,8 @@ def _role_allowed(method: str, path: str, role: str) -> bool:
 
 
 COMPUTE_RATE_LIMITED_PREFIXES = (
+    "/api/news/confirmation-validation",
+    "/api/news/confirmation-backtest",
     "/api/backtest/",
     "/api/ml/",
     "/api/custom-strategy/generate-ai",

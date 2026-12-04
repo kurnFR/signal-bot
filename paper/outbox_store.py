@@ -622,7 +622,7 @@ class OutboxStore:
                      AND attempts >= 8"""
             )
             cursor.execute(
-                """SELECT id, trade_id, event_type, payload_json, attempts
+                """SELECT id, trade_id, event_key, event_type, payload_json, attempts
                    FROM telegram_outbox
                    WHERE attempts < 8 AND (
                        (status='pending' AND next_attempt_at <= UTC_TIMESTAMP())

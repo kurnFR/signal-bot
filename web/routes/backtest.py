@@ -747,12 +747,13 @@ def _auto_promote_top_candidate(
 
 @router.get("/strategies")
 def list_strategies():
+    from ai.news_strategy_identity import event_strategy_catalog, is_reserved_news_name
     from web.routes.custom_strategy import load_custom_strategies
     load_custom_strategies()
     results = []
     seen = set()
     for name in STRATEGIES.copy():
-        if name in seen:
+        if name in seen or is_reserved_news_name(name):
             continue
         seen.add(name)
         is_inverse = (
@@ -784,6 +785,7 @@ def list_strategies():
     return {
         "strategies": results,
         "retailbot2_strategy_names": sorted(RETAILBOT2_STRATEGY_NAMES),
+        "event_strategies": event_strategy_catalog(),
     }
 
 

@@ -420,7 +420,7 @@ export function App() {
             <PaperTradingPanel paperReady={paperReady} onDeployPreparedStrategy={() => selectView(evidenceView)} />
           </>
         ) : activeView === "Strategy Library" ? (
-          <StrategyLibraryPanel onSelectForBacktest={handleSelectStrategyForBacktest} />
+          <StrategyLibraryPanel onSelectForBacktest={handleSelectStrategyForBacktest} onOpenNewsResearch={()=>selectView("News AI")} onOpenPaperControls={()=>selectView("Paper Trading")} />
         ) : activeView === "Liquidation Heatmap" ? (
           <LiquidationHeatmapPanel />
         ) : activeView === "Wallet Tracking" ? (

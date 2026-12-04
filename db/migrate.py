@@ -104,6 +104,21 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration("039_news_ai_runtime_controls", "migrate_news_ai_runtime_controls.sql", "News AI sizing and polling overrides"),
     Migration("040_retailbot2_alias_lifecycle_rename", "migrate_retailbot2_alias_lifecycle_rename.sql", "Rename persisted BB_REV_INV_inverse / DBL_PAT_INV_inverse lifecycle rows to canonical *_INV"),
     Migration("041_remove_rdt_tables", "migrate_remove_rdt_tables.sql", "Rename rdt_telegram_outbox to telegram_outbox and drop rdt_trades, rdt_strategy_stats, rdt_strategy_lifecycle, bot_control"),
+    Migration("042_news_risk_evaluations", "migrate_news_risk_evaluations.sql", "Persist News AI risk evaluation evidence"),
+    Migration("043_news_risk_reactions", "migrate_news_risk_reactions.sql", "Store terminal post-evaluation price reactions"),
+    Migration("044_news_risk_delivery_control", "migrate_news_risk_delivery_control.sql", "Add explicit risk digest delivery opt-in"),
+    Migration("045_news_risk_source_reviews", "migrate_news_risk_source_reviews.sql", "Persist operator source evidence reviews"),
+    Migration("046_news_primary_publications", "migrate_news_primary_publications.sql", "Archive primary-source publication versions"),
+    Migration("047_news_liquidation_observations", "migrate_news_liquidation_observations.sql", "Archive Bybit liquidation stream observations"),
+    Migration("048_news_etf_flow_observations", "migrate_news_etf_flow_observations.sql", "Archive US spot ETF net flow observations"),
+    Migration("049_news_whale_observations", "migrate_news_whale_observations.sql", "Archive provider-labelled whale transfer observations"),
+    Migration("050_news_confirmation_research_runs", "migrate_news_confirmation_research_runs.sql", "Archive non-promotable News AI confirmation research reports"),
+    Migration("051_news_confirmation_validation", "migrate_news_confirmation_validation.sql", "Persist prospective confirmation validation plans and results"),
+    Migration("052_hyperliquid_wallet_reads", "migrate_hyperliquid_wallet_reads.sql", "Archive keyless Hyperliquid native perpetual wallet observations"),
+    Migration("053_hyperliquid_wallet_coverage", "migrate_hyperliquid_wallet_coverage.sql", "Persist observed Hyperliquid polling gap and cap metadata"),
+    Migration("054_hyperliquid_wallet_ledger", "migrate_hyperliquid_wallet_ledger.sql", "Archive bounded Hyperliquid wallet ledger response receipts"),
+    Migration("055_hyperliquid_monitor_selection", "migrate_hyperliquid_monitor_selection.sql", "Persist explicit versioned Hyperliquid wallet monitor selection"),
+    Migration("056_hyperliquid_discovery", "migrate_hyperliquid_discovery.sql", "Archive bounded Hyperliquid public wallet discovery samples"),
 )
 
 

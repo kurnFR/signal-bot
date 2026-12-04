@@ -77,6 +77,7 @@ class TestRouteAuthorizationSweep(unittest.TestCase):
             "/api/auth/audit-logs",
             "/api/custom-strategy",
             "/api/news/settings",
+            "/api/news/risk-reviews",
         )
         for method, path in self.ops:
             if method != "GET":

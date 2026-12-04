@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 import requests
 from backtest.strategies import STRATEGIES
+from ai.news_strategy_identity import is_reserved_news_name
 from backtest.custom_strategy import (
     _create_strategy_runner, _eval_condition, _normalize_indicator_name,
 )
@@ -288,7 +289,7 @@ def load_custom_strategies():
                 if not s["enabled"]:
                     continue
                 name = s["name"]
-                if name in _BUILT_IN_NAMES or f"inverse_{name}" in _BUILT_IN_NAMES:
+                if is_reserved_news_name(name) or name in _BUILT_IN_NAMES or f"inverse_{name}" in _BUILT_IN_NAMES:
                     continue
                 runners[name], runners[f"inverse_{name}"] = _create_strategy_runner(s)
                 metadata[name] = {
@@ -736,7 +737,7 @@ _NAME_PATH = Path(..., max_length=80, pattern=r"^[a-z0-9_]+$")
 
 
 def _validated_definition(req: CustomStrategyRequest, name: str) -> dict:
-    if not name or name.startswith("inverse_") or name in _BUILT_IN_NAMES or f"inverse_{name}" in _BUILT_IN_NAMES:
+    if not name or is_reserved_news_name(name) or name.startswith("inverse_") or name in _BUILT_IN_NAMES or f"inverse_{name}" in _BUILT_IN_NAMES:
         raise HTTPException(status_code=400, detail="Choose an available custom strategy name.")
     if not req.displayName.strip() or not (req.longConditions or req.shortConditions):
         raise HTTPException(status_code=400, detail="A display name and at least one rule are required.")

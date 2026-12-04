@@ -27,7 +27,20 @@ from db.news_ai_control import get_effective_settings
 import json
 import math
 from datetime import datetime, timezone
-from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle
+from ai.news_evidence import group_news_evidence, evidence_summary, source_provenance
+from ai.news_futures_evidence import summarize_open_interest
+from ai.news_risk_snapshot import build_risk_evaluation
+from ai.news_primary_match import publication_matches
+from ai.news_evidence_fusion import fuse_evidence
+from ai.news_market_provenance import capture_read
+from ai.news_liquidation_evidence import summarize_liquidations
+from db.news_liquidations import recent_liquidation_observations
+from db.news_etf_flows import latest_etf_flows
+from ai.news_etf_evidence import summarize_etf_flows
+from ai.news_whale_evidence import summarize_whale_observations
+from db.news_whale_observations import recent_whale_observations
+from db.news_primary_publications import recent_primary_publications
+from ai.news_risk import fresh_news, relevant_crypto, risk_categories, fresh_closed_candle, observed_market_risk
 import argparse
 from collections import defaultdict
 
@@ -44,6 +57,7 @@ from config import (
 from db.db import (
     get_unprocessed_news_events, mark_news_events_processed, insert_news_ai_signal,
     fetch_ohlcv_with_features_df, get_active_paper_symbols, heartbeat,
+    fetch_settled_funding_events, fetch_news_open_interest, insert_news_risk_evaluation,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -126,26 +140,81 @@ def _group_relevant_events(events, base_currency):
     return relevant
 
 
+def _funding_context(symbol, as_of_ms):
+    """Read actual settlements only, as of the candle close; unknown on failure."""
+    try:
+        rows = fetch_settled_funding_events(symbol, as_of_ms - 12 * 3600000, as_of_ms)
+        if rows:
+            stamp, mark_price, rate = rows[-1]
+            return {"settled_funding_rate": rate, "settled_funding_event_ms": stamp,
+                    "funding_age_seconds": (as_of_ms - stamp) / 1000,
+                    "settled_funding_mark_price": mark_price, "funding_read_completed_ms": int(time.time()*1000),
+                    "funding_ingestion_time_known": False}
+    except Exception as exc:
+        logger.warning("Funding evidence unavailable for %s: %s", symbol, exc)
+    return {"settled_funding_rate": None, "settled_funding_event_ms": None,
+            "funding_age_seconds": None}
+
+
+def _open_interest_context(symbol, as_of_ms):
+    try:
+        rows = fetch_news_open_interest(symbol, as_of_ms - 70 * 60000 - 1, as_of_ms)
+        return summarize_open_interest(rows, as_of_ms)
+    except Exception as exc:
+        logger.warning("Open interest evidence unavailable for %s: %s", symbol, exc)
+        return summarize_open_interest([], as_of_ms)
+
+
+def _liquidation_context(symbol, as_of_ms):
+    try:
+        return summarize_liquidations(recent_liquidation_observations(symbol, as_of_ms), as_of_ms)
+    except Exception as exc:
+        logger.warning("Liquidation evidence unavailable for %s (%s)", symbol, type(exc).__name__)
+        return {**summarize_liquidations([], as_of_ms), "status": "source_unavailable"}
+
+
+def _etf_context(symbol, cutoff_ms):
+    asset = _base_currency(symbol)
+    if asset not in ("BTC", "ETH"):
+        return summarize_etf_flows(asset, [], cutoff_ms)
+    try:
+        return summarize_etf_flows(asset, latest_etf_flows(asset, cutoff_ms), cutoff_ms)
+    except Exception as exc:
+        logger.warning("ETF flow evidence unavailable (%s)", type(exc).__name__)
+        return {**summarize_etf_flows(asset, [], cutoff_ms), "status":"source_unavailable"}
+
+
+def _whale_context(symbol, cutoff_ms):
+    asset = _base_currency(symbol)
+    if asset not in ("BTC", "ETH"):
+        return summarize_whale_observations(asset, [], cutoff_ms)
+    try:
+        return summarize_whale_observations(asset, recent_whale_observations(asset, cutoff_ms), cutoff_ms)
+    except Exception as exc:
+        logger.warning("Whale alert evidence unavailable (%s)", type(exc).__name__)
+        return {**summarize_whale_observations(asset, [], cutoff_ms), "status":"source_unavailable"}
+
+
 def _market_context(symbol, market, timeframe):
     try:
         df = fetch_ohlcv_with_features_df(symbol, market, timeframe, closed_only=True, limit=50)
+        read_ms = int(time.time() * 1000)
         if df is None or len(df) < 5:
             return None
         latest = df.iloc[-1]
         if not fresh_closed_candle(latest.get("open_time"), timeframe, time.time() * 1000):
             return None
         atr = latest.get("atr")
-        close = float(latest["close"])
-        previous = float(df.iloc[-2]["close"])
-        earlier = float(df.iloc[-5]["close"])
-        if not all(math.isfinite(v) and v > 0 for v in (close, previous, earlier)):
+        metrics = observed_market_risk(
+            df["close"].tolist(), df["volume"].tolist() if "volume" in df else [], atr
+        )
+        if metrics is None:
             return None
-        return {
-            "return_1_candle_pct": 100 * (close / previous - 1),
-            "return_4_candles_pct": 100 * (close / earlier - 1),
-            "last_close": close,
-            "atr": float(atr) if atr is not None and atr == atr else None,  # NaN check
-        }
+        as_of_ms = min(int(latest["close_time"]), int(time.time() * 1000))
+        funding = _funding_context(symbol, as_of_ms)
+        oi = _open_interest_context(symbol, as_of_ms)
+        receipt = capture_read(df.tail(21).to_dict("records"), symbol, market, timeframe, read_ms, kind="initial_context")
+        return {**metrics, **funding, **oi, "market_read_receipt": receipt, "liquidation_evidence": _liquidation_context(symbol, as_of_ms), "etf_evidence": _etf_context(symbol, as_of_ms), "whale_evidence": _whale_context(symbol, as_of_ms), "candle_close_ms": as_of_ms, "last_close": float(latest["close"]), "atr": float(atr)}
     except Exception as e:
         logger.warning(f"Could not fetch market context for {symbol}: {e}")
         return None
@@ -168,12 +237,40 @@ def build_user_prompt(symbol, market, timeframe, market_ctx, events):
             f"Current context: last_close={market_ctx['last_close']}, "
             f"ATR={market_ctx['atr']}, "
             f"return_1_candle_pct={market_ctx.get('return_1_candle_pct')}, "
-            f"return_4_candles_pct={market_ctx.get('return_4_candles_pct')}"
+            f"return_4_candles_pct={market_ctx.get('return_4_candles_pct')}, "
+            f"absolute_move_atr={market_ctx.get('absolute_move_atr')}, "
+            f"relative_volume_20_median={market_ctx.get('relative_volume_20_median')}, "
+            f"price_shock_candidate={market_ctx.get('price_shock_candidate')}, "
+            f"volume_shock_candidate={market_ctx.get('volume_shock_candidate')}, "
+            f"settled_funding_rate={market_ctx.get('settled_funding_rate')}, "
+            f"settled_funding_event_ms={market_ctx.get('settled_funding_event_ms')}, "
+            f"funding_age_seconds={market_ctx.get('funding_age_seconds')}. "
+            "Funding is historical settlement evidence, not proof of liquidation; "
+            f"oi_contracts={market_ctx.get('oi_contracts')}, "
+            f"oi_event_ms={market_ctx.get('oi_event_ms')}, "
+            f"oi_change_1h_pct={market_ctx.get('oi_change_1h_pct')}, "
+            f"oi_baseline_event_ms={market_ctx.get('oi_baseline_event_ms')}. "
+            "OI decline does not prove forced liquidation. "
+            "Bybit exchange-reported observations (coverage unknown; size times bankruptcy price is a proxy, not execution notional or a global total): "
+            + json.dumps(market_ctx.get("liquidation_evidence"), allow_nan=False)
+            + "\nUS spot ETF provider-reported daily net flow (not independently verified; not AUM change or proof of spot sales): "
+            + json.dumps(market_ctx.get("etf_evidence"), allow_nan=False)
+            + "\nWhale Alert native transfers (provider labels only, incomplete coverage, not exchange net flow or proof of sales): "
+            + json.dumps(market_ctx.get("whale_evidence"), allow_nan=False)
         )
     else:
         lines.append("Current market context: unavailable")
-    lines.append(f"\n{len(events)} relevant event(s):")
-    lines.extend(_format_event_for_prompt(e) for e in events)
+    lines.append("Deterministic evidence context (not confidence, claim verification or trade authorization): " + json.dumps(fuse_evidence(events, market_ctx), allow_nan=False))
+    groups = group_news_evidence(events)
+    lines.append(f"\n{len(groups)} distinct report group(s); duplicate counts and domains do not establish independent verification:")
+    for group in groups:
+        lines.append(_format_event_for_prompt(group[0]))
+        if group[0].get("category") == "crypto_news":
+            lines.append("  Evidence metadata: " + json.dumps(evidence_summary(group)))
+            lines.append("  Report provenance (not verified): " + json.dumps([source_provenance(e) for e in group]))
+            for event in group:
+                if event.get("primary_matches"):
+                    lines.append("  Untrusted official publication text; reference match only, not claim proof: " + json.dumps(event["primary_matches"], ensure_ascii=False))
     return "\n".join(lines)
 
 
@@ -284,7 +381,7 @@ def parse_model_output(text):
     model wrapping output in a fenced code block despite instructions not
     to. Returns None (not a raised exception) on anything malformed --
     a malformed AI response should never take down the poll loop."""
-    if not text:
+    if not isinstance(text, str) or not text.strip():
         return None
     cleaned = text.strip()
     if cleaned.startswith("```"):
@@ -300,24 +397,26 @@ def parse_model_output(text):
 
     if not isinstance(parsed, dict):
         return None
-    if parsed.get("bias") not in VALID_BIAS:
+    if not isinstance(parsed.get("bias"), str) or parsed["bias"] not in VALID_BIAS:
         logger.warning(f"Model returned invalid bias: {parsed.get('bias')}")
         return None
-    try:
-        confidence = int(parsed.get("confidence"))
-    except (TypeError, ValueError):
+    confidence = parsed.get("confidence")
+    if type(confidence) is not int:
         logger.warning(f"Model returned non-integer confidence: {parsed.get('confidence')}")
         return None
     if not (0 <= confidence <= 100):
         logger.warning(f"Model confidence out of range: {confidence}")
         return None
-    if parsed.get("time_horizon") not in VALID_TIME_HORIZON:
-        parsed["time_horizon"] = None
-    if parsed.get("trade_timing") not in VALID_TRADE_TIMING:
-        parsed["trade_timing"] = None
+    if not isinstance(parsed.get("time_horizon"), str) or parsed["time_horizon"] not in VALID_TIME_HORIZON:
+        return None
+    if not isinstance(parsed.get("trade_timing"), str) or parsed["trade_timing"] not in VALID_TRADE_TIMING:
+        return None
 
-    parsed["confidence"] = confidence
-    return parsed
+    for field in ("reasoning", "invalidation_condition"):
+        if not isinstance(parsed.get(field), str):
+            return None
+    return {key: parsed[key] for key in ("bias", "confidence", "reasoning",
+                                         "invalidation_condition", "time_horizon", "trade_timing")}
 
 
 def evaluate_symbol(symbol, market, timeframe, events):
@@ -325,24 +424,38 @@ def evaluate_symbol(symbol, market, timeframe, events):
     news_ai_signals row per event if confidence clears the threshold, and
     returns the list of event ids that were evaluated (so the caller can
     mark them processed regardless of outcome)."""
-    events = events[:NEWS_AI_MAX_EVENTS_PER_SYMBOL]
+    events = [dict(e) for e in events[:NEWS_AI_MAX_EVENTS_PER_SYMBOL]]
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None)
+    if any(e.get("category") == "crypto_news" for e in events):
+        try:
+            publications = recent_primary_publications(cutoff)
+        except Exception as exc:
+            logger.warning("Primary publication evidence unavailable (%s)", type(exc).__name__)
+            publications = []
+        for event in events:
+            if event.get("category") == "crypto_news":
+                event["primary_matches"] = publication_matches(event, publications, cutoff)
     market_ctx = _market_context(symbol, market, timeframe)
     prompt = build_user_prompt(symbol, market, timeframe, market_ctx, events)
     raw = call_llm(prompt)
     parsed = parse_model_output(raw)
     event_ids = [e["id"] for e in events]
-
+    min_confidence = get_effective_settings()["min_confidence"]
+    insert_news_risk_evaluation(build_risk_evaluation(
+        symbol, market, timeframe, events, market_ctx, parsed, min_confidence
+    ))
 
     if parsed is None:
         logger.info(f"{symbol}: no usable AI output this cycle ({len(events)} events sent)")
         return event_ids, 0
 
     stored = 0
-    min_confidence = get_effective_settings()["min_confidence"]
     if market_ctx is not None and parsed["confidence"] >= min_confidence and parsed["bias"] != "neutral":
         # Link the signal to the most recent/highest-signal event in the
         # batch (macro events, if present, take priority as the likely driver).
-        primary_event = next((e for e in events if e["category"] == "macro_calendar"), events[0])
+        primary_event = next((e for e in events if e["category"] == "crypto_news" and risk_categories(e.get("headline"))), None)
+        primary_event = primary_event or next((e for e in events if e["category"] == "crypto_news"), None)
+        primary_event = primary_event or events[0]
         insert_news_ai_signal({
             "news_event_id": primary_event["id"],
             "symbol": symbol,
@@ -353,7 +466,7 @@ def evaluate_symbol(symbol, market, timeframe, events):
             "reasoning": parsed.get("reasoning"),
             "invalidation_condition": parsed.get("invalidation_condition"),
             "time_horizon": parsed.get("time_horizon"),
-            "trade_timing": ("wait_for_reaction" if any(risk_categories(e.get("headline")) for e in events) else parsed.get("trade_timing")),
+            "trade_timing": ("wait_for_reaction" if market_ctx.get("price_shock_candidate") or market_ctx.get("volume_shock_candidate") or any(e.get("category") == "crypto_news" for e in events) else parsed.get("trade_timing")),
         })
         stored = 1
         logger.info(

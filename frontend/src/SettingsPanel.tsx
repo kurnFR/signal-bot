@@ -69,6 +69,7 @@ export function SettingsPanel({ theme, onToggleTheme, username, role, license }:
   const [telegramTestBusy, setTelegramTestBusy] = useState(false);
   const [telegramTestError, setTelegramTestError] = useState<string | null>(null);
   const [telegramTestMessage, setTelegramTestMessage] = useState<string | null>(null);
+  const telegramDraftDirty = useRef({ chatId: false, delivery: false });
   const [editTelegramToken, setEditTelegramToken] = useState("");
   const [editTelegramChatId, setEditTelegramChatId] = useState("");
   const [editTelegramDelivery, setEditTelegramDelivery] = useState(false);
@@ -286,8 +287,8 @@ export function SettingsPanel({ theme, onToggleTheme, username, role, license }:
 
   useEffect(() => {
     if (telegramStatus) {
-      if (telegramStatus.chatId) setEditTelegramChatId(telegramStatus.chatId);
-      setEditTelegramDelivery((telegramStatus.delivery_authorized ?? telegramStatus.deliveryAuthorized) === true);
+      if (!telegramDraftDirty.current.chatId) setEditTelegramChatId(telegramStatus.chatId ?? "");
+      if (!telegramDraftDirty.current.delivery) setEditTelegramDelivery((telegramStatus.delivery_authorized ?? telegramStatus.deliveryAuthorized) === true);
     }
   }, [telegramStatus]);
 
@@ -307,6 +308,7 @@ export function SettingsPanel({ theme, onToggleTheme, username, role, license }:
       });
       setSaveTelegramSuccess("Telegram credentials saved to encrypted database storage.");
       setEditTelegramToken("");
+      telegramDraftDirty.current = { chatId: false, delivery: false };
       setTelegramRefreshAttempt((v) => v + 1);
     } catch (err: any) {
       setSaveTelegramError(err.message || "Failed to save Telegram settings.");
@@ -1028,6 +1030,7 @@ export function SettingsPanel({ theme, onToggleTheme, username, role, license }:
                     type="password"
                     placeholder="Enter token (leave blank to keep)"
                     value={editTelegramToken}
+                    disabled={savingTelegram}
                     onChange={(e) => setEditTelegramToken(e.target.value)}
                     className="text-input"
                     style={{ width: "100%", height: 32, fontSize: 12 }}
@@ -1039,7 +1042,8 @@ export function SettingsPanel({ theme, onToggleTheme, username, role, license }:
                     type="text"
                     placeholder="e.g. 1487656060"
                     value={editTelegramChatId}
-                    onChange={(e) => setEditTelegramChatId(e.target.value)}
+                    disabled={savingTelegram}
+                    onChange={(e) => { telegramDraftDirty.current.chatId = true; setEditTelegramChatId(e.target.value); }}
                     className="text-input"
                     style={{ width: "100%", height: 32, fontSize: 12 }}
                   />
@@ -1049,7 +1053,8 @@ export function SettingsPanel({ theme, onToggleTheme, username, role, license }:
                 <input
                   type="checkbox"
                   checked={editTelegramDelivery}
-                  onChange={(e) => setEditTelegramDelivery(e.target.checked)}
+                  disabled={savingTelegram}
+                  onChange={(e) => { telegramDraftDirty.current.delivery = true; setEditTelegramDelivery(e.target.checked); }}
                 />
                 <span>Authorize Telegram message delivery</span>
               </label>
