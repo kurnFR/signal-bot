@@ -6,7 +6,7 @@ import os
 import time
 from decimal import Decimal
 from urllib.parse import urlencode
-import websockets
+from websockets.legacy.client import Connect
 from collectors.news_whale_protocol import parse_alert
 
 FLAG="NEWS_WHALE_ALERT_ENABLED"
@@ -17,6 +17,12 @@ SUB={"type":"subscribe_alerts","id":"signal-bot-native-whale-v1",
      "tx_types":["transfer"],"min_value_usd":1000000}
 logger=logging.getLogger(__name__)
 
+class NoRedirectConnect(Connect):
+    """The pinned websockets legacy client must not redirect a credential URL."""
+    def handle_redirect(self, uri):
+        raise ValueError("Whale Alert redirect refused")
+
+
 async def collect(key):
     from db.db import heartbeat
     from db.service_control import is_service_paused
@@ -24,7 +30,7 @@ async def collect(key):
     # Provider requires query authentication; suppress transport URL logging.
     transport_logger=logging.getLogger("news_whale_transport")
     transport_logger.disabled=True
-    async with websockets.connect(URL+"?"+urlencode({"api_key":key}),
+    async with NoRedirectConnect(URL+"?"+urlencode({"api_key":key}),
                                   logger=transport_logger,open_timeout=10,close_timeout=5,
                                   max_size=512*1024,max_queue=16,ping_interval=20,ping_timeout=10) as ws:
         await ws.send(json.dumps(SUB))
