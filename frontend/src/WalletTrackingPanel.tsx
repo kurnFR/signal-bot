@@ -1,3 +1,4 @@
+import { HyperliquidWalletPanel } from "./components/HyperliquidWalletPanel";
 import { DataTable } from "./components/DataTable";
 import { useEffect, useRef, useState } from "react";
 import { Activity, AlertTriangle, CheckCircle, Plus, RefreshCw, Settings, ShieldCheck, Wallet, X } from "lucide-react";
@@ -968,6 +969,7 @@ export function WalletTrackingPanel() {
           </form>
         </dialog>
       )}
+      <HyperliquidWalletPanel canManage={canTrade} />
     </div>
   );
 }
