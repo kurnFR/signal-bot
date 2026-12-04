@@ -3,10 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "./AuthGate";
 import { BookOpen, RefreshCw, ShieldCheck } from "lucide-react";
 import { ApiError } from "./lib/api";
-import { fetchBacktestStrategies, type BacktestStrategy } from "./lib/backtestStudio";
+import { fetchBacktestStrategies, type BacktestStrategy, type EventStrategy } from "./lib/backtestStudio";
 import { updateCustomStrategy, setCustomStrategyEnabled, createCustomStrategy, deleteCustomStrategy, fetchCustomStrategies, fetchStrategyIndicators, generateAIStrategyDraft, quickTestCustomStrategy, StrategyLibraryActionError, StrategyQuickTestError, type AIStrategyChatMessage, type AIStrategyDraftResponse, type CustomStrategy, type QuickTestResult, type StrategyConditionInput, type StrategyIndicator } from "./lib/strategyLibrary";
 
-interface StrategyLibraryPanelProps { onSelectForBacktest?: (strategyId: string) => void; onSelectForPaper?: (strategyId: string) => void; }
+interface StrategyLibraryPanelProps { onSelectForBacktest?: (strategyId: string) => void; onSelectForPaper?: (strategyId: string) => void; onOpenNewsResearch?: () => void; onOpenPaperControls?: () => void; }
 function messageFor(cause: unknown) {
   if (cause instanceof ApiError && cause.status === 401) return "Your session has expired. Sign in again to view the strategy library.";
   if (cause instanceof ApiError && cause.status === 403) return "Your account cannot access the strategy library.";
@@ -15,9 +15,10 @@ function messageFor(cause: unknown) {
 function Conditions({ label, items }: { label: string; items?: CustomStrategy["longConditions"] }) {
   return <div className="strategy-conditions"><strong>{label}</strong>{items?.length ? <ul>{items.map((condition, index) => <li key={label + index}><code>{condition.indicator ?? "indicator"} {condition.operator ?? "?"} {String(condition.value ?? "—")}</code></li>)}</ul> : <p className="empty-state">No conditions defined.</p>}</div>;
 }
-export function StrategyLibraryPanel({ onSelectForBacktest, onSelectForPaper }: StrategyLibraryPanelProps = {}) {
+export function StrategyLibraryPanel({ onSelectForBacktest, onSelectForPaper, onOpenNewsResearch, onOpenPaperControls }: StrategyLibraryPanelProps = {}) {
   const [missingLegacy, setMissingLegacy] = useState(0);
   const [strategies, setStrategies] = useState<CustomStrategy[]>([]);
+  const [eventStrategies, setEventStrategies] = useState<EventStrategy[]>([]);
   const [catalogStrategies, setCatalogStrategies] = useState<BacktestStrategy[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -82,10 +83,12 @@ export function StrategyLibraryPanel({ onSelectForBacktest, onSelectForPaper }: 
           if (controller.signal.aborted) return;
           if (!Array.isArray(result.strategies)) throw new Error("Invalid strategy catalog response");
           setCatalogStrategies(result.strategies);
+          setEventStrategies(Array.isArray(result.event_strategies) ? result.event_strategies.filter(s => s && s.genericBacktest === false && s.genericPromotion === false && s.promotionEligible === false && s.researchView === "News AI" && ["news_ai_overlay","news_ai_confirmation_research_v1"].includes(s.id)) : []);
         })
         .catch((cause: unknown) => {
           if (!controller.signal.aborted) {
             setCatalogStrategies([]);
+            setEventStrategies([]);
             setCatalogError(cause instanceof Error ? cause.message : "Strategy catalog could not be loaded.");
           }
         })
@@ -318,6 +321,15 @@ export function StrategyLibraryPanel({ onSelectForBacktest, onSelectForPaper }: 
           {onSelectForPaper && canManageStrategies && <button className="button button-secondary" type="button" onClick={() => onSelectForPaper(strategy.id)}>Deploy to Paper</button>}
         </div>
       </article>)}</div>}
+    </section>}
+    {!!eventStrategies.length && <section className="panel" aria-labelledby="event-strategy-title">
+      <div className="panel-heading"><div><h2 id="event-strategy-title">Event-driven strategies</h2><p>Managed through the existing News AI and Paper Trading workspaces; not generic candle-rule strategies.</p></div></div>
+      <div className="strategy-catalog-grid">{eventStrategies.map(s=><article className="strategy-catalog-card" key={s.id}>
+        <h3>{s.displayName}</h3><p><code>{s.id}</code></p><p>{s.description}</p>
+        <p>Generic promotion unavailable. {s.paperConfigSupported?"Existing per-pair paper controls only.":"Research only — paper activation blocked."}</p>
+        {onOpenNewsResearch&&<button className="button button-secondary" type="button" onClick={onOpenNewsResearch}>Open News AI research</button>}
+        {s.id==="news_ai_overlay"&&s.paperConfigSupported===true&&s.paperControlView==="Paper Trading"&&onOpenPaperControls&&<button className="button button-secondary" type="button" onClick={onOpenPaperControls}>Review existing paper controls</button>}
+      </article>)}</div>
     </section>}
     {canManageStrategies && <section className="panel" aria-labelledby="strategy-ai-title" aria-busy={aiBusy}>
       <div className="panel-heading"><div><h2 id="strategy-ai-title">Generate a strategy draft with AI</h2><p>Your prompt may be sent to the server-configured AI provider and may incur usage costs. The generated strategy is only a draft; it is not saved, activated, or promoted.</p></div><span className="panel-counter">DRAFT ONLY</span></div>
