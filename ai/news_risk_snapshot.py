@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 from ai.news_evidence import group_news_evidence, evidence_summary, source_provenance
 from ai.news_risk import risk_categories, utc_timestamp
+from ai.news_evidence_fusion import fuse_evidence
 
 def build_risk_evaluation(symbol, market, timeframe, events, context, parsed, min_confidence):
     now = datetime.now(timezone.utc)
@@ -41,6 +42,7 @@ def build_risk_evaluation(symbol, market, timeframe, events, context, parsed, mi
             "candle_close_ms": candle_close, "evaluated_at": now.replace(tzinfo=None),
             "evidence": {"event_ids": ids, "sources": sources, "market_context": context,
                          "min_confidence": min_confidence, "actual_liquidations": None,
+                         "fusion": fuse_evidence(events, context),
                          "liquidation_evidence": context.get("liquidation_evidence") if context else None,
                          "etf_evidence": context.get("etf_evidence") if context else None,
                          "whale_evidence": context.get("whale_evidence") if context else None,
