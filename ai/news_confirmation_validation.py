@@ -16,7 +16,8 @@ RULESET="news_prospective_validation_v1"
 # not an environment, dependency, model or collector reproducibility hash.
 FILES=("ai/news_confirmation_validation.py","ai/news_confirmation_backtest.py",
        "ai/backtest_news_confirmation.py","ai/news_evidence_fusion.py",
-       "ai/news_reaction.py","ai/news_risk_replay.py","backtest/accounting.py")
+       "ai/news_reaction.py","ai/news_risk_replay.py","backtest/accounting.py",
+       "ai/news_market_provenance.py","ai/news_strategy_engine.py","ai/news_reaction_worker.py")
 
 def engine_fingerprint():
     root=Path(__file__).resolve().parents[1]
