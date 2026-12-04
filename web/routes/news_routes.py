@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from db.db import get_recent_news_signals, get_recent_news_events, get_news_overlay_stats, get_recent_news_risk_evaluations
 from db.news_reactions import reaction_performance
+from db.news_market_reconciliation import reconcile_evaluation
 from db.news_source_reviews import store_source_review, list_source_reviews
 from db.news_ai_control import (
     dismiss_news_signal, get_settings_detail, reset_settings, set_settings,
@@ -79,6 +80,17 @@ def news_risk_evaluations(
     except Exception as e:
         logger.error("news_risk_evaluations failed (%s)", type(e).__name__)
         raise HTTPException(status_code=500, detail="Failed to load News AI risk evaluations")
+
+
+@router.get("/risk-reconciliation/{evaluation_id}")
+def risk_reconciliation(evaluation_id: int = Path(..., gt=0)):
+    try:
+        return reconcile_evaluation(evaluation_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Evaluation not found")
+    except Exception as exc:
+        logger.error("market reconciliation failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Market reconciliation unavailable")
 
 
 @router.get("/risk-performance")
