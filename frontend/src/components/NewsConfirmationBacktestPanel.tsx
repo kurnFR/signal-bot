@@ -56,7 +56,7 @@ export function NewsConfirmationBacktestPanel({canRun}:{canRun:boolean}) {
   async function run(){
     if(!canRun || active.current) return;
     setError(""); setReport(null);
-    const ms=cutoff.trim()?Date.parse(cutoff):Date.now();
+    const ms=cutoff.trim()?Date.parse(cutoff):Date.now()-1000;
     if(!Number.isFinite(ms)||ms>Date.now()||(cutoff.trim()&&!/(Z|[+-]\d\d:\d\d)$/i.test(cutoff.trim())) || !/^[A-Za-z0-9]{1,20}$/.test(form.symbol.trim())){
       setError("Enter a valid symbol and nonfuture ISO cutoff with timezone.");return;
     }
@@ -109,7 +109,7 @@ export function NewsConfirmationBacktestPanel({canRun}:{canRun:boolean}) {
           ["Win rate",report.win_rate_pct,"%"],["Profit factor",report.profit_factor,""],
           ["Closed-trade drawdown",report.max_closed_trade_drawdown_pct,"%"],["Closed-trade equity",report.ending_closed_trade_equity,""],
           ["Fees",report.total_fees,""],["Recorded funding cost",report.recorded_funding_cost,""],
-        ].map(([k,v,s])=><article className="metric-card" key={String(k)}><div className="metric-top">{k}</div><div className="metric-value">{fmt(v,String(s))}</div></article>)}</div>
+        ].map(([k,v,s])=><article className="metric-card" key={String(k)}><div className="metric-top">{String(k)}</div><div className="metric-value">{fmt(v,String(s))}</div></article>)}</div>
         <p>Funding coverage: {String(report.funding_coverage)}. Historical candle availability at original decision time is unproven.</p>
         <details><summary>Applied parameters and dispositions</summary><dl>{[...Object.entries(report.settings),...Object.entries(report.evaluation_dispositions),...Object.entries(report.trade_dispositions)].map(([k,v],i)=><div key={k+i}><dt>{k.replaceAll("_"," ")}</dt><dd>{fmt(v)}</dd></div>)}</dl></details>
         <button type="button" className="button button-secondary" onClick={()=>{setBaseline(report);setCutoff(new Date(Number(report.cutoff_ms)).toISOString());}}>Keep result for comparison</button>
