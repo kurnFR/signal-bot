@@ -7,6 +7,7 @@ from datetime import timezone
 
 from config import TIMEFRAMES
 from ai.news_reaction import duration_ms, observe_reaction
+from ai.news_evidence_fusion import assess_reaction
 from db.news_reactions import due_evaluations, reaction_candles, store_reaction
 from db.service_control import pause_gate
 from db.db import heartbeat
@@ -36,8 +37,10 @@ def poll_once(now_ms=None):
                 if stamp.tzinfo is None:
                     stamp = stamp.replace(tzinfo=timezone.utc)
                 evaluated_ms = math.ceil(stamp.timestamp() * 1000)
-                context = _object(_object(row["evidence"]).get("market_context"))
-                bias = _object(row["model_output"]).get("bias")
+                evidence = _object(row["evidence"])
+                context = _object(evidence.get("market_context"))
+                model = _object(row["model_output"])
+                bias = model.get("bias")
                 candles = reaction_candles(row["symbol"], row["market"], timeframe,
                                            evaluated_ms, evaluated_ms + 4 * duration, now_ms)
                 result = observe_reaction(candles, evaluated_ms, now_ms, timeframe,
@@ -47,6 +50,8 @@ def poll_once(now_ms=None):
                     result.update({"evaluation_ms": evaluated_ms, "observed_ms": now_ms,
                                    "window_ms": 4 * duration, "baseline_atr": context.get("atr") if result["status"] != "insufficient_data" else None,
                                    "observation_only": True, "execution_authorized": False})
+                    result["confirmation"] = assess_reaction(evidence.get("fusion"), model, result,
+                        evidence.get("min_confidence"), evaluated_ms, now_ms, timeframe)
                     store_reaction(row["id"], now_ms, result)
                     finalized += 1
             except Exception:
