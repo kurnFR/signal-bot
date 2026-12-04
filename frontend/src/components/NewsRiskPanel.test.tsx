@@ -30,7 +30,7 @@ describe("NewsRiskPanel", () => {
     expect(screen.getByText(/Exchange net flow: Unknown/)).toBeInTheDocument();
     expect(screen.getByText(/to labelled exchange:/)).toBeInTheDocument();
     expect(screen.getByText("Newer trading day flow is unknown.")).toBeInTheDocument();
-    expect(screen.getByText(/Coverage unknown/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Coverage unknown/)).toHaveLength(2);
     expect(screen.getByText(/Global actual liquidations: Unknown/)).toBeInTheDocument();
     expect(screen.getAllByText("Unknown").length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText("Risk symbol"), {target: {value: "btcUSDT"}});
