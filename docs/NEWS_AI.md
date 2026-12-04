@@ -396,3 +396,47 @@ their corresponding asset evidence. Prompt, immutable snapshots, Modern UI
 and Telegram digest expose the reported value and limitations. No paper/live
 execution authorization changes. Verify provider usage rights, key access,
 quota/backoff, live response reconciliation and data retention before rollout.
+
+
+### Provider-labelled whale transfer observations (migration 049)
+
+The existing wallet tracker collects swap activity, not comprehensive
+exchange deposits and withdrawals. This optional read-only collector uses
+the Whale Alert Alerts API with structured transaction attribution:
+https://developer.whale-alert.io/api-account/documentation
+
+Enable only after staging acceptance with NEWS_WHALE_ALERT_ENABLED=1 and
+WHALE_ALERT_API_KEY in the server environment. The provider requires an API
+key in the WebSocket query; the client refuses redirects and suppresses
+transport logs and exception details. No credentials are stored in the
+database or exposed in the UI. Subscription access and actual response
+schema must be verified before enabling.
+
+Initial subscription: Bitcoin native BTC and Ethereum native ETH transfer
+alerts of at least USD 1 million. The parser requires the acknowledged
+channel, matching timestamps, a valid transaction hash and one matching
+native-asset transfer. Ambiguous multi-asset/subtransaction alerts are
+excluded. Classifications are to_labelled_exchange, from_labelled_exchange,
+same_exchange, exchange_to_exchange, ambiguous and unclassified. Mixed
+ownership legs remain ambiguous; an unclassified address is not proof of
+non-exchange ownership. Provider-reported alert value is not necessarily
+the amount deposited into or withdrawn from an exchange. No parsing of
+free-form alert text as attribution.
+
+The first observation per chain/transaction hash/asset is immutable.
+Provider label or value revisions are not retrospectively applied. Native
+quantity is recorded to 18 decimal places; provider USD value is rounded
+to cents, not independently reconciled spot execution value. One-hour
+samples are limited to 500 observations known by the closed-candle cutoff.
+Empty, invalid, unsupported or overflowing samples remain unknown. Exchange
+net flow is deliberately null; no completeness, causation or trade
+authorization is inferred. The prompt, risk snapshot, Modern UI and
+Telegram digest expose this limited evidence. The current implementation
+does not attempt full blockchain balance or exchange-flow accounting.
+
+Before rollout: verify provider entitlement and terms, actual endpoint
+reachability, acknowledgement and structured labels, compare alerts with
+stored hash/quantity/value/timestamps, exercise reconnect/pause, verify
+existing database permissions, set retention and review sample coverage.
+No new database user, systemd service or paid subscription is required by
+the code change itself; provider access may require a subscription.
