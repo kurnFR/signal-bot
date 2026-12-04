@@ -25,6 +25,8 @@ from web.auth import log_audit, require_admin, require_role
 from ai.backtest_news_confirmation import run_backtest
 from ai.news_confirmation_backtest import ResearchSettings
 from db.news_confirmation_research import save_research_report, list_research_reports, get_research_report
+from ai.news_promotion_readiness import assess_promotion_readiness
+from db.db import get_strategy_auto_promotion_policy
 from web.route_audit import audit
 from config import BACKTEST_FEE_PCT, BACKTEST_SLIPPAGE_PCT
 
@@ -166,6 +168,22 @@ def confirmation_history_detail(run_id: int = Path(..., gt=0)):
     except Exception as exc:
         logger.error("confirmation report failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Research report unavailable or integrity check failed")
+
+
+@router.get("/confirmation-promotion-review")
+def confirmation_promotion_review(development_run_id: int = Query(..., gt=0),
+                                  validation_run_id: int = Query(..., gt=0)):
+    if development_run_id == validation_run_id:
+        raise HTTPException(status_code=422, detail="Select two distinct archived research runs")
+    try:
+        development = get_research_report(development_run_id)
+        validation = get_research_report(validation_run_id)
+        return assess_promotion_readiness(development, validation, get_strategy_auto_promotion_policy())
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Research run not found")
+    except Exception as exc:
+        logger.error("confirmation promotion review failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Research readiness review unavailable")
 
 
 class SourceReviewRequest(BaseModel):
