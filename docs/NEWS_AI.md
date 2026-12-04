@@ -700,3 +700,36 @@ delivery or production migration is performed by registration alone.
 Before rollout validate migration/FK, permissions, retention and
 candidate-bearing staging runs; require prospective data provenance
 and a compatible risk/return/promotion contract separately.
+
+
+### Market input receipts and reconciliation
+
+New evaluations preserve up to 21 most recent closed candles from the
+actual feature dataframe used for initial price/volume measurements.
+New reactions preserve the three open/close inputs used in the reaction
+calculation. Read completion time, scope, closed-candle values and
+canonical SHA-256 are recorded in existing JSON fields. Missing, invalid,
+gapped, future or off-grid inputs do not produce a valid receipt.
+The reaction observation timestamp uses the completed read rather than
+the start of the worker polling cycle. Settled funding context additionally
+records the selected mark price and read time. The evaluation's recorded
+ATR is still the feature value used; this is not a full feature lineage
+or recomputation archive.
+
+Authenticated GET /api/news/risk-reconciliation/{evaluation_id} compares
+these recorded inputs against current scoped database rows. Open the risk
+history evaluation and select Compare recorded market data in Modern UI.
+Revised fields and missing candles are identified without rewriting the
+original receipt. Legacy evaluations remain receipt_unavailable. Funding
+is compared only for the recorded settlement event and does not establish
+coverage. Comparisons are at the normalized floating-point representation
+used by the research calculation, not exact exchange decimal reconciliation.
+
+A recorded read is application-level evidence, not independently verified
+exchange data, original collector receipt timestamp, ingestion latency,
+or proof that a historic candle existed at its close. No historical
+timestamps are inferred or backfilled. No global collector/upsert changes,
+new schema, or trade authorization. Quote volume, individual fills,
+full OI lineage, exchange-level reconciliation and prospective source
+ingestion provenance remain outstanding. The validation fingerprint now
+includes the receipt implementation and evaluation/reaction workers.
