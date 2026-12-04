@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, MagicMock
 import pytest
 from wallet_tracker.hyperliquid_public import parse_fills,parse_positions,HyperliquidPublic
 from wallet_tracker.capture_hyperliquid import capture
@@ -44,7 +44,7 @@ def test_positions():
     with pytest.raises(ValueError):
         parse_positions(payload,T+120001)
 def test_keyless_client_only_public_info():
-    s=Mock()
+    s=MagicMock()
     resp=s.post.return_value.__enter__.return_value
     resp.status_code=200
     resp.iter_content.return_value=[b"[]"]
