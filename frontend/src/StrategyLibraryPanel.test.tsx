@@ -311,6 +311,7 @@ describe("read-only strategy library", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<AuthGate><StrategyLibraryPanel /></AuthGate>);
 
+    await screen.findByRole("heading", { name: "RSI + Volume" });
     fireEvent.click(await screen.findByRole("button", { name: "New strategy" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Strategy name" }), { target: { value: "rsi_volume_v1" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Strategy display name" }), { target: { value: "New Test" } });
