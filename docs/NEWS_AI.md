@@ -651,3 +651,52 @@ availability, comparable R-multiple metrics/rank criteria and an approved
 execution adapter exist. Futures funding coverage is an additional
 blocker. No policy changes, promotion, order, trade, alert or new migration.
 The Modern UI review form shows each check and mandatory blocker.
+
+
+### Prospective confirmation validation (migration 051)
+
+Open News AI → Prospective confirmation validation. First save a complete
+development research run containing closed trades. An admin/trader may
+register a single immutable plan for that archive. The server reads the
+integrity-checked development report and current shared minimum trade/PF
+thresholds; the request supplies only the development ID and 7–30 days.
+Registration uses the MariaDB UTC clock and starts at the next UTC
+midnight. A unique development_run_id and FK preserve the binding. Repeated
+registration of the same duration returns the same plan; a different
+duration conflicts. There is no edit, delete, or cancel route.
+
+The protocol locks exact scope, all explicit cost/risk/exit settings,
+window, 100-evaluation bound, policy thresholds, selected research
+source-file SHA-256 and canonical protocol hash. If the configured
+minimum trade count exceeds 100, registration fails rather than silently
+lowering the shared policy. After the window ends, an admin/trader may
+explicitly finalize. The server recomputes against the locked cutoff and
+settings only; early requests or changed source-file fingerprint fail.
+The first successfully saved result wins using a conditional update,
+including concurrent finalization attempts; retries return that result.
+The archive stores the diagnostic report and its hash, not a promotable
+backtest_runs record. Audit uses the existing best-effort route helper.
+Viewers can look up a known plan ID; no mutation access.
+
+POST /api/news/confirmation-validation registers a plan.
+GET /api/news/confirmation-validation/{plan_id} reads it.
+POST /api/news/confirmation-validation/{plan_id}/finalize finalizes it
+under existing compute limits and the shared per-process research slot.
+The result checks sample completeness, minimum closed trades, minimum PF
+and positive net P&L after recorded costs. Empty/truncated/incomplete
+samples do not become performance acceptance.
+
+This pre-registration does not make a dataset inaccessible: ordinary
+research can still inspect market data, and other development archives
+can register plans. It does not prove an untouched holdout or freeze
+collectors, model versions, dependencies, mutable historical candle
+data, source availability, or original funding coverage. The selected
+source-file fingerprint assumes deployment restarts the running web
+process; it is not a signed build attestation. A changed implementation
+requires a new development archive/plan; no forced result rewrite.
+Even diagnostic_pass retains promotion_eligible=false and
+execution_authorized=false. No scheduling, live paper entry, Telegram
+delivery or production migration is performed by registration alone.
+Before rollout validate migration/FK, permissions, retention and
+candidate-bearing staging runs; require prospective data provenance
+and a compatible risk/return/promotion contract separately.
