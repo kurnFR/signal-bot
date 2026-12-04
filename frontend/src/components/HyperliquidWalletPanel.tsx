@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {apiRequest,getJson} from "../lib/api";
+import {HyperliquidLeaderboard} from "./HyperliquidLeaderboard";
 const address=(v:unknown):v is string=>typeof v==="string"&&/^0x[a-f0-9]{40}$/i.test(v);
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const decimal=(v:unknown)=>typeof v==="string"&&/^-?\d+(\.\d+)?$/.test(v)?v:"—";
@@ -70,6 +71,7 @@ export function HyperliquidWalletPanel({canManage}:{canManage:boolean}){
         <p>Empty list stops future selected-mode cycles. Saving does not launch a service or enable alerts.</p>
         <button type="submit" className="button button-secondary">Save Hyperliquid selection</button>
       </fieldset></form>:<p>Selection is read-only in this environment or for your role.</p>}</>}
+    <HyperliquidLeaderboard canStage={canManage&&selection?.selection_writable===true&&!busy} onInspect={(w,c)=>{if(!busy){setWallet(w);setCoin(c);setReport(null);}}} onStage={w=>{if(!canManage||!selection?.selection_writable||busy)return;const items=draft.split(/[\s,]+/).filter(Boolean).map(x=>x.toLowerCase());if(items.includes(w))return;if(items.length>=5){setError("Selection draft already contains five wallets");return;}setDraft([...items,w].join("\n"));setNotice("Candidate added to draft. Save Hyperliquid selection to apply.");}} />
     <form onSubmit={e=>{e.preventDefault();void run("report");}}><fieldset disabled={busy}>
       <label>Hyperliquid wallet address <input required maxLength={42} value={wallet} onChange={e=>{setWallet(e.target.value);setReport(null);}}/></label>
       <label>Hyperliquid performance period <select value={days} onChange={e=>{setDays(e.target.value);setReport(null);}}>{["1","7","14","30"].map(d=><option key={d} value={d}>{d} days</option>)}</select></label>
