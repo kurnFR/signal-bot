@@ -114,6 +114,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration("049_news_whale_observations", "migrate_news_whale_observations.sql", "Archive provider-labelled whale transfer observations"),
     Migration("050_news_confirmation_research_runs", "migrate_news_confirmation_research_runs.sql", "Archive non-promotable News AI confirmation research reports"),
     Migration("051_news_confirmation_validation", "migrate_news_confirmation_validation.sql", "Persist prospective confirmation validation plans and results"),
+    Migration("052_hyperliquid_wallet_reads", "migrate_hyperliquid_wallet_reads.sql", "Archive keyless Hyperliquid native perpetual wallet observations"),
 )
 
 
