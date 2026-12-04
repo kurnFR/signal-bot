@@ -79,6 +79,7 @@ export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
       const ctx = record(row.evidence.market_context) ? row.evidence.market_context : {};
       const sources = Array.isArray(row.evidence.sources) ? row.evidence.sources.filter(record) : [];
       const l = record(row.evidence.liquidation_evidence) ? row.evidence.liquidation_evidence : null;
+      const etf = record(row.evidence.etf_evidence) ? row.evidence.etf_evidence : null;
       return <details key={row.id} className="panel">
         <summary><strong>{row.symbol}</strong> · {row.market} · {row.timeframe} · {label(row.status)} · {stamp(row.evaluated_at)}</summary>
         <p>Verification: {label(row.evidence.verification)} · Closed candle: {stamp(row.candle_close_ms)}</p>
@@ -90,6 +91,13 @@ export function NewsRiskPanel({ isAdmin = false }: { isAdmin?: boolean }) {
             ["Settled funding rate (decimal)", metric(ctx.settled_funding_rate)],
           ].map(([name, value]) => <article className="metric-card" key={name}><div className="metric-top">{name}</div><div className="metric-value">{value}</div></article>)}
         </div>
+        {etf && <section>
+          <h3>US spot ETF net flow (provider reported)</h3>
+          <p>{label(etf.asset)} · {label(etf.status)} · Trading day: {label(etf.trading_day)}</p>
+          <p>Net flow: {metric(etf.net_flow_usd, " USD")} · Retrieved: {typeof etf.retrieved_ms === "number" ? stamp(etf.retrieved_ms) : "Unknown"}</p>
+          {etf.newer_unknown_day === true && <p>Newer trading day flow is unknown.</p>}
+          <small>SoSoValue reported data; not independently verified, not AUM change or proof of spot selling.</small>
+        </section>}
         <p>Global actual liquidations: Unknown. Estimated heatmaps are not executed liquidation evidence.</p>
         {l && <section>
             <h3>Bybit reported liquidation observations (1h)</h3>
