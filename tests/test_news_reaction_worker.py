@@ -21,6 +21,11 @@ def test_worker_persists_observation_without_trade_authorization(monkeypatch):
     assert stored[0][0] == 7
     assert stored[0][2]["status"] == "aligned"
     assert stored[0][2]["observation_only"] is True
+    receipt = stored[0][2]["market_read_receipt"]
+    assert receipt["status"] == "recorded_read"
+    assert receipt["read_completed_ms"] == now
+    assert receipt["bars"][-1]["close"] == 95
+    assert receipt["source_ingestion_time_known"] is False
     assert stored[0][2]["execution_authorized"] is False
     assert stored[0][2]["confirmation"]["status"] == "not_eligible"
     assert "missing_versioned_fusion" in stored[0][2]["confirmation"]["reasons"]
