@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 
 from db.db import _owned_cursor, get_pool
+from ai.news_strategy_identity import is_reserved_news_name
 
 
 def _serialize(definition):
@@ -42,7 +43,7 @@ def validate_legacy_definitions(definitions):
             if not isinstance(definition, dict):
                 raise ValueError
             name = definition.get("name")
-            if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,79}", name) or name in seen:
+            if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,79}", name) or name in seen or is_reserved_news_name(name):
                 raise ValueError
             if "enabled" in definition and not isinstance(definition["enabled"], bool):
                 raise ValueError
@@ -143,6 +144,8 @@ class StrategyInUseError(ValueError):
 
 
 def mutate_definition(name, action, *, definition=None, enabled=None, force=False):
+    if action in ("create", "update") and is_reserved_news_name(name):
+        raise ValueError("Reserved News AI strategy identity")
     # Disable/delete and the entry evaluation loop use the same advisory lock.
     from paper.engine import PaperEngineAdvisoryLock
 
