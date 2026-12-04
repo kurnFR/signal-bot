@@ -104,3 +104,15 @@ def test_isolated_db_first_seen_idempotence():
                 cur.execute("DELETE FROM news_whale_observations WHERE tx_hash=%s",(hash_value,))
                 conn.commit()
         conn.close()
+
+
+def test_redirect_refusal_and_quantity_precision():
+    from collectors.news_whale_alert import NoRedirectConnect
+    with pytest.raises(ValueError, match="redirect refused"):
+        NoRedirectConnect.handle_redirect(None, "wss://other.example/path")
+    m=alert()
+    m["amounts"][0]["amount"]="20.123456789012345678"
+    assert parse_alert(m,"fixture",NOW)[8]==Decimal("20.123456789012345678")
+    m["amounts"][0]["amount"]="1e-30"
+    with pytest.raises(ValueError):
+        parse_alert(m,"fixture",NOW)
