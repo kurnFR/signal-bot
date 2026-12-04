@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getJson, postJson } from "../lib/api";
+import { NewsPromotionReviewPanel } from "./NewsPromotionReviewPanel";
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -162,6 +163,7 @@ export function NewsConfirmationBacktestPanel({canRun}:{canRun:boolean}) {
         <p>{report&&report!==baseline?(report.symbol===baseline.symbol&&report.market===baseline.market&&report.timeframe===baseline.timeframe&&report.cutoff_ms===baseline.cutoff_ms&&report.start_at===baseline.start_at&&report.evaluation_limit===baseline.evaluation_limit&&report.sample_complete===true&&baseline.sample_complete===true?"Same scope and cutoff; compare applied settings and sample dispositions before interpreting results. Historical data may have changed between runs.":"Different scope, cutoff or incomplete sample: results are not directly comparable."):"Run another parameter set using the same scope and cutoff."}</p>
         <button type="button" className="button button-secondary" onClick={()=>setBaseline(null)}>Clear comparison baseline</button></section>}
     </>}
+    <NewsPromotionReviewPanel />
     <section aria-label="Saved confirmation research">
       <h3>Saved confirmation research</h3><p>Research-only archive. These IDs cannot be used as paper promotion evidence.</p>
       <button type="button" className="button button-secondary" disabled={historyBusy} onClick={()=>void loadHistory(null)}>Load research history</button>{" "}
