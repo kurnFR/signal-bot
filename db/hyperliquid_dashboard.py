@@ -63,7 +63,7 @@ def leaderboard(coin,days,end_ms,min_fills):
         rows.append({"wallet":wallet,"observed_fills":n,"reported_closed_pnl_usdc":pnl,
                      "reported_fees_usdc":perf["reported_fees_usdc"],"history_complete":False,
                      "ranking_eligible":False})
-    rows.sort(key=lambda x:(-Decimal(x["reported_closed_pnl_usdc"]),x["wallet"]))
+    rows.sort(key=lambda x:(Decimal(x["reported_closed_pnl_usdc"]).copy_negate(),x["wallet"]))
     return {"coin":coin,"days":days,"min_fills":min_fills,"as_of_ms":end_ms,
             "activity_sample":sample,"observed_pnl_rows":rows,"excluded_wallets":excluded,
             "selection_revision":selection["revision"],"selected_wallets":wallets,
